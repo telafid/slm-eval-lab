@@ -12,13 +12,18 @@ export default function CasePage() {
   const [params] = useSearchParams();
   const runId = params.get("run") ?? "";
   const model = params.get("model") ?? "";
+  const missing = !runId || !caseId || !model;
   const { run } = useLab();
   const [detail, setDetail] = useState<ResultDetail | null>(null);
   const [siblings, setSiblings] = useState<Tick[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!runId || !caseId || !model) return;
+    if (!runId || !caseId || !model) {
+      setDetail(null);
+      setError(null);
+      return;
+    }
     let stop = false;
     Promise.all([
       getJSON<ResultDetail>(`/api/runs/${runId}/results/${caseId}?model=${encodeURIComponent(model)}`),
@@ -44,8 +49,13 @@ export default function CasePage() {
       <Link className="back" to={back}>
         Back to matrix
       </Link>
+      {missing && (
+        <p className="error">
+          This case needs a run and a model. Open it from the matrix.
+        </p>
+      )}
       {error && <p className="error">{error}</p>}
-      {!detail && !error && <p className="empty">Loading case…</p>}
+      {!missing && !detail && !error && <p className="empty">Loading case…</p>}
       {detail && (
         <>
           <header className="case-head">
@@ -74,7 +84,9 @@ export default function CasePage() {
               </p>
               {detail.prompt.context.map((doc) => (
                 <div key={doc.title}>
-                  <p className="label">Retrieved · {doc.title}</p>
+                  <p className="label">
+                    {/^retrieved\b/i.test(doc.title) ? doc.title : `Retrieved · ${doc.title}`}
+                  </p>
                   <p className="prose">
                     <Highlight
                       text={doc.text}

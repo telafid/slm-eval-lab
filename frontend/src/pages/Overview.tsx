@@ -17,7 +17,7 @@ type OverviewModel = {
 };
 
 export default function Overview() {
-  const { meta, run, ticks, current, error } = useLab();
+  const { meta, run, ticks, ready, current, error } = useLab();
   const [params, setParams] = useSearchParams();
   const selectedModel = params.get("model");
   const selectedCategory = params.get("category");
@@ -200,7 +200,15 @@ export default function Overview() {
               <span>{current.title}</span>
             </p>
           )}
-          {!ticks.length && !current && <p className="empty">Waiting for the first case.</p>}
+          {!ticks.length && !current && (
+            <p className="empty">
+              {ready && run?.status === "running"
+                ? "Waiting for the first case."
+                : ready
+                  ? "This run has no cases."
+                  : "Loading the run."}
+            </p>
+          )}
         </div>
       </section>
     </main>

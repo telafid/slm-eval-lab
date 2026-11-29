@@ -101,15 +101,15 @@ export default function ComparePage() {
                 <dd>{item.tokens_per_sec ? `${item.tokens_per_sec.toFixed(0)} t/s` : "n/a"}</dd>
               </div>
             </dl>
-            {item.model.execution === "scripted" && (
+            {(item.model.execution === "scripted" || (run?.demo && item.model.billed)) && (
               <em>
                 {meta?.recording
                   ? "Scripted baseline. Not part of the recorded local run."
                   : "Scripted baseline. Not called in demo."}
               </em>
             )}
-            {item.model.billed && item.model.execution !== "scripted" && (
-              <em>Pay-as-you-go baseline. Not called in demo.</em>
+            {item.model.billed && item.model.execution !== "scripted" && !run?.demo && (
+              <em>Pay-as-you-go baseline. Billed per token.</em>
             )}
           </article>
         ))}

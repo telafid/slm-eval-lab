@@ -18,6 +18,7 @@ type LabContextValue = {
   runs: RunSummary[];
   run: RunSummary | null;
   ticks: Tick[];
+  ready: boolean;
   current: Tick | null;
   error: string | null;
   replaying: boolean;
@@ -39,6 +40,7 @@ export function LabProvider({ children }: { children: ReactNode }) {
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [run, setRun] = useState<RunSummary | null>(null);
   const [ticks, setTicks] = useState<Tick[]>([]);
+  const [ready, setReady] = useState(false);
   const [current, setCurrent] = useState<Tick | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [replaying, setReplaying] = useState(false);
@@ -65,9 +67,14 @@ export function LabProvider({ children }: { children: ReactNode }) {
   }, [runId, setParams]);
 
   useEffect(() => {
-    if (!runId) return;
+    if (!runId) {
+      setReady(false);
+      return;
+    }
     let stop = false;
     source.current?.close();
+    setTicks([]);
+    setReady(false);
     setCurrent(null);
     setError(null);
 
@@ -144,15 +151,21 @@ export function LabProvider({ children }: { children: ReactNode }) {
         if (stop) return;
         setRun(body);
         if (body.status === "running") {
-          setTicks([]);
+          setReady(true);
           follow(runId);
           return;
         }
         const listed = await getJSON<{ results: Tick[] }>(`/api/runs/${runId}/results`);
-        if (!stop) setTicks(listed.results);
+        if (!stop) {
+          setTicks(listed.results);
+          setReady(true);
+        }
       })
       .catch((exc: Error) => {
-        if (!stop) setError(exc.message);
+        if (!stop) {
+          setError(exc.message);
+          setReady(true);
+        }
       });
 
     return () => {
@@ -176,8 +189,8 @@ export function LabProvider({ children }: { children: ReactNode }) {
   }, [setParams]);
 
   const value = useMemo(
-    () => ({ meta, runs, run, ticks, current, error, replaying, replay }),
-    [meta, runs, run, ticks, current, error, replaying, replay],
+    () => ({ meta, runs, run, ticks, ready, current, error, replaying, replay }),
+    [meta, runs, run, ticks, ready, current, error, replaying, replay],
   );
 
   return <LabContext.Provider value={value}>{children}</LabContext.Provider>;
