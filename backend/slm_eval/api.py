@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from slm_eval.aggregate import build_comparison, build_matrix, public_run
 from slm_eval.config import load_settings
 from slm_eval.ollama import OllamaClient
-from slm_eval.recording import load_recording
+from slm_eval.recording import load_recording, replay_roster
 from slm_eval.runner import Broker, execute_run, model_descriptors
 from slm_eval.runtime import assemble_models, resolve_demo
 from slm_eval.store import Store
@@ -286,17 +286,20 @@ async def _start_run(app: FastAPI, body: RunRequest, *, wait: bool) -> str:
     include_cloud = body.include_cloud_baseline
     if include_cloud is None:
         include_cloud = settings.include_cloud_baseline if demo else False
-    requested = body.models or settings.models
+    requested = list(body.models or settings.models)
+    include_guard = body.include_guardrail
+    recording = app.state.recording if demo else None
+    if recording is not None:
+        requested, include_guard = replay_roster(requested, recording, include_guard=include_guard)
     names = assemble_models(
         requested,
         demo=demo,
         include_cloud=include_cloud,
-        include_guard=body.include_guardrail,
+        include_guard=include_guard,
     )
     if not demo and settings.cloud and not settings.ollama_api_key:
         raise HTTPException(400, "Ollama Cloud requires OLLAMA_API_KEY and is billed per token.")
     pace = 0 if not demo else (settings.pace_ms if body.pace_ms is None else body.pace_ms)
-    recording = app.state.recording if demo else None
     if demo and recording is not None:
         note = recording.replay_note()
     elif demo:
@@ -312,7 +315,7 @@ async def _start_run(app: FastAPI, body: RunRequest, *, wait: bool) -> str:
         names,
         demo=demo,
         classifier=bool(settings.guard_model) and not demo,
-        scripted_cloud=recording is not None,
+        scripted_cloud=demo,
     )
     holder: dict = {}
 

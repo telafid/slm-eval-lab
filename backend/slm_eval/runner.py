@@ -212,6 +212,15 @@ async def execute_run(
 ) -> str:
     run_id = new_run_id()
     created = datetime.now(timezone.utc).isoformat()
+    if demo and recording is not None:
+        covered = []
+        for model in models:
+            model_id = model["id"]
+            if is_cloud_model(model_id):
+                covered.append({**model, "execution": "scripted"})
+            elif model_id in recording.traces:
+                covered.append(model)
+        models = covered
     total = len(models) * len(suite.cases)
     store.create_run(
         {

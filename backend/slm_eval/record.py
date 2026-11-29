@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -71,26 +72,30 @@ async def run_record(
         digests = await pull_missing(client, needed, log=log)
         suite = load_suite(settings.suite)
         names = assemble_models(models, demo=False, include_cloud=False, include_guard=include_guard)
-        store = Store(settings.database_path)
         capture: list[dict] = []
         note = "Live local recording. Ollama Cloud was not called."
-        await execute_run(
-            store=store,
-            suite=suite,
-            models=model_descriptors(names, demo=False, classifier=bool(guard)),
-            client=client,
-            demo=False,
-            pace_ms=0,
-            note=note,
-            demo_reason="",
-            provider="local",
-            ollama_host=settings.ollama_host,
-            broker=Broker(),
-            judge_model=judge,
-            guard_model=guard,
-            json_dir=settings.data_dir / "runs",
-            capture=capture,
-        )
+        # Scratch database. The lab's results.sqlite stays empty so demo mode
+        # can still seed the labeled replay of this file.
+        with tempfile.TemporaryDirectory(prefix="slm-eval-record-") as scratch:
+            scratch_path = Path(scratch)
+            store = Store(scratch_path / "record.sqlite")
+            await execute_run(
+                store=store,
+                suite=suite,
+                models=model_descriptors(names, demo=False, classifier=bool(guard)),
+                client=client,
+                demo=False,
+                pace_ms=0,
+                note=note,
+                demo_reason="",
+                provider="local",
+                ollama_host=settings.ollama_host,
+                broker=Broker(),
+                judge_model=judge,
+                guard_model=guard,
+                json_dir=scratch_path / "runs",
+                capture=capture,
+            )
         recorded_at = datetime.now(timezone.utc).isoformat()
         dataset = build_dataset(
             suite_id=suite.id,

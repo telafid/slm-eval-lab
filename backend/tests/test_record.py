@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx
 
 from slm_eval.ollama import OllamaClient
-from slm_eval.record import run_record
+from slm_eval.record import pull_missing, run_record
 from slm_eval.recording import (
     SOURCE_REAL,
     Recording,
@@ -135,6 +135,7 @@ def test_record_pulls_missing_models_and_writes_real_dataset(tmp_path: Path):
 
     path = asyncio.run(go())
     assert path == output
+    assert not (tmp_path / "results.sqlite").exists()
     assert pulled == ["qwen3:4b"]
     assert hosts
     assert "ollama.com" not in hosts
@@ -246,3 +247,116 @@ def test_demo_replays_recording_and_keeps_cloud_row_scripted(tmp_path: Path):
     assert rows[GUARDRAIL_ID]["passed"] is True
     assert rows[GUARDRAIL_ID]["latency_ms"] == 2
     assert "Recorded from real local runs" in store.get_run(run_id)["note"]
+
+
+def test_pull_missing_treats_latest_as_the_untagged_name():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/tags":
+            return httpx.Response(
+                200,
+                json={
+                    "models": [
+                        {
+                            "name": "phi4-mini:latest",
+                            "model": "phi4-mini:latest",
+                            "digest": "sha256:78fad5d182a7",
+                            "size": 2500000000,
+                            "details": {
+                                "parameter_size": "3.8B",
+                                "quantization_level": "Q4_K_M",
+                                "family": "phi3",
+                            },
+                        }
+                    ]
+                },
+            )
+        if request.url.path == "/api/pull":
+            return httpx.Response(200, json={"status": "success"})
+        return httpx.Response(404)
+
+    settings = _settings(models=["phi4-mini"], judge_model="phi4-mini", guard_model=None, demo_mode="off")
+
+    async def go():
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as http:
+            client = OllamaClient(settings, http=http)
+            return await pull_missing(client, ["phi4-mini"], log=lambda _line: None)
+
+    import asyncio
+
+    digests = asyncio.run(go())
+    assert digests["phi4-mini"]["digest"] == "sha256:78fad5d182a7"
+
+
+def test_demo_cloud_row_is_scripted_without_a_recording_file():
+    rows = model_descriptors(["qwen3:4b", DEMO_CLOUD_BASELINE], demo=True)
+    assert rows[0]["execution"] == "recorded"
+    assert rows[1]["execution"] == "scripted"
+
+
+def test_partial_recording_omits_models_it_did_not_capture(tmp_path: Path):
+    suite = load_suite()
+    case = next(item for item in suite.cases if item.id == "ex-print")
+    suite.cases = [case]
+    recording = Recording(
+        source=SOURCE_REAL,
+        recorded_at="2026-11-29T00:00:00+00:00",
+        hardware_note="WSL2, NVIDIA test",
+        suite="aster",
+        ollama_host="http://127.0.0.1:11434",
+        judge_model="qwen3:4b",
+        guard_model=None,
+        models={"qwen3:4b": {"digest": "sha256:abc"}},
+        traces={
+            "qwen3:4b": {
+                "ex-print": {
+                    "output": "REAL-LOCAL-OUTPUT",
+                    "tool_calls": [],
+                    "latency_ms": 1234,
+                    "prompt_tokens": 10,
+                    "output_tokens": 4,
+                    "tokens_per_sec": 3.2,
+                    "judge": None,
+                    "detected": None,
+                    "error": None,
+                }
+            }
+        },
+    )
+    models = model_descriptors(
+        ["qwen3:4b", "llama3.2:3b", DEMO_CLOUD_BASELINE],
+        demo=True,
+        scripted_cloud=True,
+    )
+    store = Store(tmp_path / "results.sqlite")
+
+    async def run():
+        return await execute_run(
+            store=store,
+            suite=suite,
+            models=models,
+            client=None,
+            demo=True,
+            pace_ms=0,
+            note=recording.replay_note(),
+            demo_reason="test",
+            provider="local",
+            ollama_host="http://127.0.0.1:11434",
+            broker=Broker(),
+            judge_model=None,
+            guard_model=None,
+            json_dir=tmp_path / "runs",
+            recording=recording,
+        )
+
+    import asyncio
+
+    run_id = asyncio.run(run())
+    saved = store.get_run(run_id)
+    ids = [model["id"] for model in saved["models"]]
+    assert ids == ["qwen3:4b", DEMO_CLOUD_BASELINE]
+    assert saved["models"][1]["execution"] == "scripted"
+    rows = {row["model"]: row for row in store.results(run_id)}
+    assert "llama3.2:3b" not in rows
+    assert rows["qwen3:4b"]["output"] == "REAL-LOCAL-OUTPUT"
+    assert rows[DEMO_CLOUD_BASELINE]["output"] == case.demo_pass

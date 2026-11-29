@@ -140,6 +140,34 @@ def build_dataset(
     }
 
 
+def replay_roster(
+    requested: list[str],
+    recording: Recording,
+    *,
+    include_guard: bool,
+) -> tuple[list[str], bool]:
+    """Models a demo replay may show.
+
+    A partial recording only covers the models it stored. Missing local rows
+    stay out of the heatmap instead of falling back to the fictional scripts
+    under a note that says the run was recorded.
+    """
+    have = set(recording.traces)
+    local = [
+        name
+        for name in requested
+        if name in have and not is_cloud_model(name) and not name.startswith("guardrail")
+    ]
+    if not local:
+        local = [
+            name
+            for name in recording.traces
+            if not is_cloud_model(str(name)) and not str(name).startswith("guardrail")
+        ]
+    guard = include_guard and any(str(name).startswith("guardrail") for name in have)
+    return local, guard
+
+
 def replay_trace(recording: Recording, model: str, case: EvalCase) -> tuple[str, Verdict, dict] | None:
     """Return a scored replay, or None when this row stays on the fictional script."""
     if is_cloud_model(model):

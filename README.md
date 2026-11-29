@@ -141,7 +141,7 @@ The CLI prints a billing note before a live cloud run.
 
 `make record` checks that a local Ollama answers, pulls any missing default SLMs plus the judge model, runs the full suite, and writes `backend/slm_eval/recordings/aster.json`. Demo mode then replays those outputs, latencies, and token counts. The file is marked `recorded from real local runs` and stores the UTC time, a hardware note, and each model digest from `GET /api/tags`.
 
-The command is local only. It does not call Ollama Cloud, and it does not pull or store `gpt-oss:20b`. Demo mode can still show that row from the fictional script, labeled as scripted.
+The command is local only. It does not call Ollama Cloud, and it does not pull or store `gpt-oss:20b`. Demo mode can still show that row from the fictional script, labeled as scripted. The capture writes only the JSON file. It uses a scratch database, so a later `DEMO_MODE=1` serve still seeds the labeled replay. An untagged local model such as `phi4-mini` matches the `phi4-mini:latest` name Ollama lists. A recording made with `--models` for a subset replays only those models. Rows that were not captured stay out of the heatmap.
 
 ```bash
 # Ollama installed inside WSL (the GPU is the Windows NVIDIA driver)

@@ -10,7 +10,7 @@ from slm_eval import __version__
 from slm_eval.config import load_settings
 from slm_eval.ollama import ModelError, OllamaClient
 from slm_eval.record import run_record
-from slm_eval.recording import load_recording
+from slm_eval.recording import load_recording, replay_roster
 from slm_eval.runner import Broker, execute_run, model_descriptors
 from slm_eval.runtime import assemble_models, resolve_demo
 from slm_eval.store import Store
@@ -116,18 +116,22 @@ async def _run(args: argparse.Namespace) -> int:
         print(str(exc), file=sys.stderr)
         return 2
 
-    requested = [part.strip() for part in args.models.split(",") if part.strip()] or settings.models
+    requested = [part.strip() for part in args.models.split(",") if part.strip()] or list(settings.models)
     if args.no_cloud_baseline:
         include_cloud = False
     elif args.cloud_baseline:
         include_cloud = True
     else:
         include_cloud = settings.include_cloud_baseline if demo else False
+    include_guard = not args.no_guardrail
+    recording = load_recording(settings.suite) if demo else None
+    if recording is not None:
+        requested, include_guard = replay_roster(requested, recording, include_guard=include_guard)
     names = assemble_models(
         requested,
         demo=demo,
         include_cloud=include_cloud,
-        include_guard=not args.no_guardrail,
+        include_guard=include_guard,
     )
     if not demo and any(is_cloud_model(name) or settings.cloud for name in names):
         print(
@@ -141,14 +145,13 @@ async def _run(args: argparse.Namespace) -> int:
 
     suite = load_suite(settings.suite)
     store = Store(settings.database_path)
-    recording = load_recording(settings.suite) if demo else None
     if recording is not None:
         reason = f"{reason}; {recording.source}"
     descriptors = model_descriptors(
         names,
         demo=demo,
         classifier=bool(settings.guard_model) and not demo,
-        scripted_cloud=recording is not None,
+        scripted_cloud=demo,
     )
     if demo and recording is not None:
         note = recording.replay_note()

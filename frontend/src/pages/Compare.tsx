@@ -28,7 +28,7 @@ const tip = {
 };
 
 export default function ComparePage() {
-  const { run } = useLab();
+  const { run, meta } = useLab();
   const [params] = useSearchParams();
   const runId = params.get("run") || run?.id;
   const [models, setModels] = useState<ComparisonModel[]>([]);
@@ -102,7 +102,11 @@ export default function ComparePage() {
               </div>
             </dl>
             {item.model.execution === "scripted" && (
-              <em>Scripted baseline. Not part of the recorded local run.</em>
+              <em>
+                {meta?.recording
+                  ? "Scripted baseline. Not part of the recorded local run."
+                  : "Scripted baseline. Not called in demo."}
+              </em>
             )}
             {item.model.billed && item.model.execution !== "scripted" && (
               <em>Pay-as-you-go baseline. Not called in demo.</em>

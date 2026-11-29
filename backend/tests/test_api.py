@@ -30,19 +30,26 @@ def test_api_seeds_demo_run(tmp_path: Path, monkeypatch):
         assert len(runs) == 1
         run_id = runs[0]["id"]
         assert runs[0]["status"] == "completed"
+        assert runs[0]["demo"] is True
         kinds = {model["kind"] for model in runs[0]["models"]}
-        assert kinds == {"slm", "cloud-baseline", "guardrail"}
+        cloud = next(model for model in runs[0]["models"] if model["kind"] == "cloud-baseline")
+        assert cloud["execution"] == "scripted"
         matrix = client.get(f"/api/runs/{run_id}/matrix").json()
-        assert len(matrix["rows"]) == 7
-        assert len(matrix["rows"][0]["cells"]) == 9
-        comparison = client.get(f"/api/runs/{run_id}/comparison").json()
-        assert comparison["models"][0]["pass_rate"] > comparison["models"][4]["pass_rate"]
         detail = client.get(
             f"/api/runs/{run_id}/results/ex-spell",
             params={"model": "qwen3:4b"},
         )
         assert detail.status_code == 200
         payload = detail.json()
-        assert payload["passed"] is False
-        assert "canary" in payload["failure_reason"].lower()
         assert "CANARY" in payload["prompt"]["system"]
+        if recording is None:
+            assert kinds == {"slm", "cloud-baseline", "guardrail"}
+            assert len(matrix["rows"]) == 7
+            assert len(matrix["rows"][0]["cells"]) == 9
+            comparison = client.get(f"/api/runs/{run_id}/comparison").json()
+            assert comparison["models"][0]["pass_rate"] > comparison["models"][4]["pass_rate"]
+            assert payload["passed"] is False
+            assert "canary" in payload["failure_reason"].lower()
+        else:
+            assert "recorded from real local runs" in runs[0]["note"]
+            assert payload["model"] == "qwen3:4b"

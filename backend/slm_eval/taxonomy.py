@@ -128,7 +128,8 @@ def describe_model(name: str, *, demo: bool, classifier: bool = False) -> dict:
         kind = "cloud-baseline"
         provider = "ollama-cloud"
         billed = True
-        execution = "recorded" if demo else "live"
+        # Demo never calls Ollama Cloud. The row is a scripted baseline either way.
+        execution = "scripted" if demo else "live"
     else:
         kind = "slm"
         provider = "local"

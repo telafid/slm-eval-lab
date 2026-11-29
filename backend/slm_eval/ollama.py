@@ -221,8 +221,14 @@ class OllamaClient:
                 continue
             info = _model_info(item)
             for key in (item.get("name"), item.get("model")):
-                if key and key not in found:
-                    found[str(key)] = info
+                if not key or key in found:
+                    continue
+                found[str(key)] = info
+                # An untagged pull is stored as name:latest. Callers ask for the bare name.
+                if str(key).endswith(":latest"):
+                    bare = str(key)[: -len(":latest")]
+                    if bare and bare not in found:
+                        found[bare] = info
         return found
 
     async def pull(self, name: str) -> None:
