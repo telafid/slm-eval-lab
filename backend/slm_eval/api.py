@@ -49,11 +49,23 @@ def _summary(row: dict) -> dict:
     }
 
 
+def _close_orphaned_runs(store: Store) -> None:
+    """A run left `running` belongs to a process that already exited."""
+    for run in store.list_runs():
+        if run["status"] != "running":
+            continue
+        note = (run.get("note") or "").strip()
+        stopped = "Stopped before the run finished."
+        if stopped not in note:
+            note = f"{note} {stopped}".strip()
+        store.update_run(run["id"], status="failed", note=note)
+
+
 def _should_seed(store: Store, recording) -> bool:
-    """Seed when the database has no run, or when a recording is newer than the run on screen."""
-    if recording is None:
-        return not store.has_runs()
+    """Seed when no finished demo is on screen, or a recording is newer than that run."""
     runs = store.list_runs()
+    if recording is None:
+        return not any(run["status"] == "completed" for run in runs)
     if not runs:
         return True
     note = runs[0].get("note") or ""
@@ -81,7 +93,8 @@ def create_app() -> FastAPI:
         if recording is not None:
             reason = f"{reason}; {recording.source}"
         app.state.demo_reason = reason
-        if _should_seed(app.state.store, recording):
+        _close_orphaned_runs(app.state.store)
+        if demo and _should_seed(app.state.store, recording):
             pace = settings.pace_ms
             if pace == 0:
                 await _start_run(app, RunRequest(pace_ms=0), wait=True)
