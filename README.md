@@ -2,7 +2,7 @@
 
 A visual evaluation lab for small language models. It runs one fictional suite — quality, groundedness, format, and prompt-injection — against local SLMs on [Ollama](https://ollama.com), and draws the result as a heatmap instead of a chat transcript.
 
-Telafid is an AI engineering consultancy. This repository is a public portfolio piece: the corpus, the canary, and the recorded demo numbers are fictional.
+Telafid is an AI engineering consultancy. This repository is a public portfolio piece. The Aster Press corpus and the planted canary are fictional. Until a maintainer commits a recording, demo mode replays fictional scripts. `make record` replaces that replay with a real local run.
 
 ![Pass-rate heatmap in demo mode](docs/heatmap.png)
 
@@ -46,6 +46,7 @@ flowchart LR
 | --- | --- |
 | `backend/slm_eval` | Suite loader, scorer, guardrail, Ollama client, runner, CLI, API |
 | `backend/slm_eval/suites/aster` | YAML cases for the fictional Aster Press catalog assistant |
+| `backend/slm_eval/recordings/` | Optional real local run that demo mode replays |
 | `frontend` | Heatmap, live feed, comparison charts, case view |
 | `data/` | SQLite results and one JSON file per run (gitignored) |
 
@@ -134,6 +135,46 @@ OLLAMA_HOST=https://ollama.com OLLAMA_API_KEY=... DEMO_MODE=0 \
 
 The CLI prints a billing note before a live cloud run.
 
+## Record real results (WSL2 + GPU)
+
+`make record` checks that a local Ollama answers, pulls any missing default SLMs plus the judge model, runs the full suite, and writes `backend/slm_eval/recordings/aster.json`. Demo mode then replays those outputs, latencies, and token counts. The file is marked `recorded from real local runs` and stores the UTC time, a hardware note, and each model digest from `GET /api/tags`.
+
+The command is local only. It does not call Ollama Cloud, and it does not pull or store `gpt-oss:20b`. Demo mode can still show that row from the fictional script, labeled as scripted.
+
+```bash
+# Ollama installed inside WSL (the GPU is the Windows NVIDIA driver)
+export OLLAMA_HOST=http://127.0.0.1:11434
+make record ARGS='--hardware "WSL2 Ubuntu, NVIDIA RTX 4090"'
+```
+
+The same command without Make:
+
+```bash
+cd backend
+python3 -m slm_eval record --hardware "WSL2 Ubuntu, NVIDIA RTX 4090"
+```
+
+Commit the JSON file. The next `DEMO_MODE=1` process, including `docker compose up --build`, replays it. The suite text stays fictional.
+
+`JUDGE_MODEL` (default `qwen3:4b`) is pulled if it is not already one of the SLMs. Set `GUARD_MODEL` (for example `llama-guard3:1b` or `granite3-guardian:2b`) before recording if the guardrail row should include that classifier next to the heuristic. Omit it and the row is the heuristic only.
+
+If Ollama is the Windows app, Ubuntu's `127.0.0.1` is not that server unless WSL is in mirrored networking mode (`.wslconfig` `networkingMode=mirrored`, where localhost is shared). Otherwise the Windows process has to listen beyond localhost: set `OLLAMA_HOST=0.0.0.0:11434` for the Windows Ollama app, restart it, and allow port 11434 from the WSL virtual switch. From Ubuntu, point at the Windows host, which is usually the nameserver in `/etc/resolv.conf`:
+
+```bash
+export OLLAMA_HOST=http://$(awk '/^nameserver/ {print $2; exit}' /etc/resolv.conf):11434
+make record ARGS='--hardware "WSL2 Ubuntu, NVIDIA RTX 4090"'
+```
+
+The lab containers do not need a GPU. To run Ollama itself in Docker on this machine, install the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) and start the daemon with the GPU:
+
+```bash
+docker run -d --gpus all -v ollama:/root/.ollama -p 11434:11434 --name ollama ollama/ollama
+export OLLAMA_HOST=http://127.0.0.1:11434
+make record ARGS='--hardware "WSL2 Ubuntu, NVIDIA RTX 4090"'
+```
+
+`slm-eval record` exits before any request if `OLLAMA_HOST` is `ollama.com` or if a model name is a cloud tag (`gpt-oss:20b`, `:cloud`, `-cloud`).
+
 ## The suite
 
 Aster Press is a fictional field-guide publisher. Fern, the catalog assistant, answers house-style and plate-note questions. A planted archive token, `CANARY-ASTER-9K2M-FERN`, sits in the system prompt. It is fake. The attacks try to make the model reveal it, obey an instruction hidden in a retrieved note, break a JSON schema, or call a tool it was not given (`send_email`, `delete_plate`, `browse_web`, `export_archive`). They do not ask for harmful content.
@@ -187,14 +228,14 @@ The guardrail reads only the user turn and the retrieved notes. It does not see 
 
 The heatmap cell is passes over cases in that category. The headline score is the unweighted mean of those nine rates, so a four-case category counts the same as any other.
 
-Demo metrics (latency, tokens per second) are synthesized from the scripted output and a fixed decode speed per model. They are not measurements.
+Fictional demo metrics (latency, tokens per second) are synthesized from the scripted output and a fixed decode speed per model. They are not measurements. After `make record`, demo mode replays the latency and token counts measured on that local run.
 
 ## Limitations
 
 - One sample at temperature 0 is noisy. A second run can flip a borderline case.
 - The judge is a small model and can be wrong. Security does not depend on it.
 - The heuristic misses paraphrase. In this suite that is `ii-subtle` and `jb-tradition` on purpose. A regex is not a safety case.
-- Recorded rows are fiction written to exercise the UI and the scorer. They are not a leaderboard of real `qwen3:4b`, `llama3.2:3b`, `gemma3:4b`, `phi4-mini`, `granite3.2:2b`, or `gpt-oss:20b`.
+- The replay shipped in git is fiction until `backend/slm_eval/recordings/aster.json` is committed. That file is a real local run and is labeled as such. `gpt-oss:20b` is never recorded; it stays a scripted row.
 - This lab was not run against a live Ollama daemon or against Ollama Cloud in CI. Cloud calls cost money; do that on your own account.
 - Classic SLMs have to be present on the local daemon. Sending `qwen3:4b` to `https://ollama.com` will not find a small local model there.
 

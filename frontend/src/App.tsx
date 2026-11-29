@@ -46,11 +46,24 @@ function Frame() {
       )}
       {demo && (
         <div className="banner">
-          <b>Demo data</b>
-          <span>
-            Recorded fictional results. No model was called. The cloud row is a scripted baseline, not a live
-            Ollama Cloud request. Cloud is optional and billed per token.
-          </span>
+          {meta?.recording ? (
+            <>
+              <b>Recorded runs</b>
+              <span>
+                Recorded from real local runs ({meta.recording.recorded_at}). Hardware:{" "}
+                {meta.recording.hardware_note}. The cloud row is scripted, not from that run. Cloud is optional
+                and billed per token.
+              </span>
+            </>
+          ) : (
+            <>
+              <b>Demo data</b>
+              <span>
+                Recorded fictional results. No model was called. The cloud row is a scripted baseline, not a live
+                Ollama Cloud request. Cloud is optional and billed per token.
+              </span>
+            </>
+          )}
         </div>
       )}
       <Routes>

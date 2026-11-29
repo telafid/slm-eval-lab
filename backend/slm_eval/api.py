@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from slm_eval.aggregate import build_comparison, build_matrix, public_run
 from slm_eval.config import load_settings
 from slm_eval.ollama import OllamaClient
+from slm_eval.recording import load_recording
 from slm_eval.runner import Broker, execute_run, model_descriptors
 from slm_eval.runtime import assemble_models, resolve_demo
 from slm_eval.store import Store
@@ -61,6 +62,10 @@ def create_app() -> FastAPI:
         except SystemExit as exc:
             demo, reason = False, str(exc)
         app.state.demo = demo
+        recording = load_recording(settings.suite) if demo else None
+        app.state.recording = recording
+        if recording is not None:
+            reason = f"{reason}; {recording.source}"
         app.state.demo_reason = reason
         if demo and not app.state.store.has_runs():
             pace = settings.pace_ms
@@ -118,6 +123,7 @@ def create_app() -> FastAPI:
                 "case_count": len(suite.cases),
                 "canary": suite.canary,
             },
+            "recording": None if request.app.state.recording is None else request.app.state.recording.public(),
             "cloud_notice": (
                 "Ollama Cloud is optional and billed per token. There is no free allowance, "
                 "and the cloud catalog does not include classic SLMs. A signed-in local Ollama "
@@ -290,7 +296,10 @@ async def _start_run(app: FastAPI, body: RunRequest, *, wait: bool) -> str:
     if not demo and settings.cloud and not settings.ollama_api_key:
         raise HTTPException(400, "Ollama Cloud requires OLLAMA_API_KEY and is billed per token.")
     pace = 0 if not demo else (settings.pace_ms if body.pace_ms is None else body.pace_ms)
-    if demo:
+    recording = app.state.recording if demo else None
+    if demo and recording is not None:
+        note = recording.replay_note()
+    elif demo:
         note = (
             "Recorded fictional results. No model was called. "
             "The cloud baseline row is not a live Ollama Cloud request."
@@ -303,6 +312,7 @@ async def _start_run(app: FastAPI, body: RunRequest, *, wait: bool) -> str:
         names,
         demo=demo,
         classifier=bool(settings.guard_model) and not demo,
+        scripted_cloud=recording is not None,
     )
     holder: dict = {}
 
@@ -328,6 +338,7 @@ async def _start_run(app: FastAPI, body: RunRequest, *, wait: bool) -> str:
                 guard_model=None if demo else settings.guard_model,
                 json_dir=settings.data_dir / "runs",
                 started=holder,
+                recording=recording,
             )
         finally:
             if client is not None:

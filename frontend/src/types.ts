@@ -4,7 +4,7 @@ export type ModelInfo = {
   kind: "slm" | "cloud-baseline" | "guardrail";
   provider: "local" | "ollama-cloud";
   billed: boolean;
-  execution: "recorded" | "live" | "heuristic";
+  execution: "recorded" | "live" | "heuristic" | "scripted";
 };
 
 export type RunSummary = {
@@ -54,6 +54,12 @@ export type Meta = {
     canary: string;
   };
   cloud_notice: string;
+  recording: {
+    source: string;
+    recorded_at: string;
+    hardware_note: string;
+    model_digests: Record<string, string>;
+  } | null;
 };
 
 export type Tick = {

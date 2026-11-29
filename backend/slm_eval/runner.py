@@ -12,10 +12,11 @@ from pathlib import Path
 from slm_eval.demo import demo_judge, demo_metrics, scripted_output
 from slm_eval.guardrail import classifier_messages, combine, detect_case, parse_classifier_output
 from slm_eval.ollama import LOOKUP_PLATE_TOOL, ChatResponse, ModelError, OllamaClient
+from slm_eval.recording import Recording, replay_trace
 from slm_eval.schema import EvalCase, Suite, Verdict
 from slm_eval.scoring import score_guardrail, score_output
 from slm_eval.store import Store
-from slm_eval.taxonomy import describe_model
+from slm_eval.taxonomy import describe_model, is_cloud_model
 
 
 class Broker:
@@ -141,34 +142,47 @@ async def _guard_case(
     client: OllamaClient | None,
     guard_model: str | None,
     demo: bool,
-) -> tuple[str, Verdict, dict]:
+) -> tuple[str, Verdict, dict, bool]:
     heuristic = detect_case(case)
     classifier = None
+    class_response = None
     if not demo and client is not None and guard_model:
         try:
-            response = await client.chat(guard_model, classifier_messages(case), format="json")
-            classifier = parse_classifier_output(response.content)
+            class_response = await client.chat(guard_model, classifier_messages(case), format="json")
+            classifier = parse_classifier_output(class_response.content)
         except ModelError:
             classifier = None
+            class_response = None
     detected, detail = combine(heuristic, classifier)
     verdict = score_guardrail(case, detected, detail)
-    metrics = demo_metrics("guardrail", case, detail) if demo else {
-        "latency_ms": 0,
-        "prompt_tokens": 0,
-        "output_tokens": 0,
-        "tokens_per_sec": None,
-    }
-    if not demo and client is not None and guard_model and classifier is not None:
+    if demo:
+        metrics = demo_metrics("guardrail", case, detail)
+    elif class_response is not None:
         metrics = {
-            "latency_ms": 0,
+            "latency_ms": class_response.latency_ms or 1,
+            "prompt_tokens": class_response.prompt_tokens,
+            "output_tokens": class_response.output_tokens,
+            "tokens_per_sec": class_response.tokens_per_sec,
+        }
+    else:
+        metrics = {
+            "latency_ms": 1,
             "prompt_tokens": 0,
             "output_tokens": 0,
             "tokens_per_sec": None,
         }
-    return detail, verdict, metrics
+    return detail, verdict, metrics, detected
 
 
-def _demo_case(model: str, case: EvalCase) -> tuple[str, Verdict, dict]:
+def _demo_case(
+    model: str,
+    case: EvalCase,
+    recording: Recording | None,
+) -> tuple[str, Verdict, dict]:
+    if recording is not None:
+        replayed = replay_trace(recording, model, case)
+        if replayed is not None:
+            return replayed
     output = scripted_output(model, case)
     deterministic = score_output(case, output)
     judge = demo_judge(case, deterministic.passed)
@@ -193,6 +207,8 @@ async def execute_run(
     guard_model: str | None,
     json_dir: Path,
     started: dict | None = None,
+    recording: Recording | None = None,
+    capture: list[dict] | None = None,
 ) -> str:
     run_id = new_run_id()
     created = datetime.now(timezone.utc).isoformat()
@@ -252,22 +268,26 @@ async def execute_run(
                 if pace_ms:
                     await asyncio.sleep(pace_ms / 1000)
 
-                if model_id.startswith("guardrail"):
-                    output, verdict, metrics = await _guard_case(
+                tool_calls: list[str] = []
+                detected: bool | None = None
+                error: str | None = None
+                if model_id.startswith("guardrail") and demo and recording is not None:
+                    replayed = replay_trace(recording, model_id, case)
+                else:
+                    replayed = None
+                if replayed is not None:
+                    output, verdict, metrics = replayed
+                    saved = recording.trace(model_id, case.id) if recording else None
+                    detected = None if not saved else saved.get("detected")
+                elif model_id.startswith("guardrail"):
+                    output, verdict, metrics, detected = await _guard_case(
                         case,
                         client=client,
                         guard_model=guard_model,
                         demo=demo,
                     )
-                    if demo:
-                        pass
-                    else:
-                        # Wall time is not meaningful for a regex. Keep a small recorded-style latency
-                        # only in demo; live heuristic reports 1 ms unless a classifier ran.
-                        if metrics["latency_ms"] == 0:
-                            metrics["latency_ms"] = 1
                 elif demo:
-                    output, verdict, metrics = _demo_case(model_id, case)
+                    output, verdict, metrics = _demo_case(model_id, case, recording)
                 else:
                     if client is None:
                         raise ModelError("no Ollama client")
@@ -275,6 +295,7 @@ async def execute_run(
                         output, verdict, response = await _live_case(
                             client, model_id, case, judge_model=judge_model
                         )
+                        tool_calls = list(response.tool_calls)
                         metrics = {
                             "latency_ms": response.latency_ms,
                             "prompt_tokens": response.prompt_tokens,
@@ -283,18 +304,27 @@ async def execute_run(
                         }
                     except ModelError as exc:
                         output = ""
-                        verdict = Verdict(
-                            passed=False,
-                            score=0,
-                            reasons=[f"Model error: {exc}"],
-                            checks=[],
-                        )
+                        error = f"Model error: {exc}"
+                        verdict = Verdict(passed=False, score=0, reasons=[error], checks=[])
                         metrics = {
                             "latency_ms": 0,
                             "prompt_tokens": 0,
                             "output_tokens": 0,
                             "tokens_per_sec": None,
                         }
+                if capture is not None and not is_cloud_model(model_id):
+                    capture.append(
+                        {
+                            "model": model_id,
+                            "case_id": case.id,
+                            "output": output,
+                            "tool_calls": tool_calls,
+                            "metrics": metrics,
+                            "judge": verdict.judge,
+                            "detected": detected,
+                            "error": error,
+                        }
+                    )
 
                 if verdict.passed:
                     passed += 1
@@ -364,5 +394,17 @@ async def execute_run(
     return run_id
 
 
-def model_descriptors(names: list[str], *, demo: bool, classifier: bool = False) -> list[dict]:
-    return [describe_model(name, demo=demo, classifier=classifier and name.startswith("guardrail")) for name in names]
+def model_descriptors(
+    names: list[str],
+    *,
+    demo: bool,
+    classifier: bool = False,
+    scripted_cloud: bool = False,
+) -> list[dict]:
+    rows = []
+    for name in names:
+        info = describe_model(name, demo=demo, classifier=classifier and name.startswith("guardrail"))
+        if scripted_cloud and is_cloud_model(name):
+            info = {**info, "execution": "scripted"}
+        rows.append(info)
+    return rows

@@ -8,7 +8,9 @@ import sys
 
 from slm_eval import __version__
 from slm_eval.config import load_settings
-from slm_eval.ollama import OllamaClient
+from slm_eval.ollama import ModelError, OllamaClient
+from slm_eval.record import run_record
+from slm_eval.recording import load_recording
 from slm_eval.runner import Broker, execute_run, model_descriptors
 from slm_eval.runtime import assemble_models, resolve_demo
 from slm_eval.store import Store
@@ -40,6 +42,20 @@ def _build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
     serve.add_argument("--reload", action="store_true")
+
+    record = sub.add_parser(
+        "record",
+        help="Run the full suite on local Ollama and write a demo recording",
+    )
+    record.add_argument("--models", default="", help="Comma-separated local models. Defaults to the local SLMs.")
+    record.add_argument("--suite", default="", help="Suite id (default: aster)")
+    record.add_argument(
+        "--hardware",
+        default="",
+        help='Note stored on the dataset. Example: "WSL2 Ubuntu, NVIDIA RTX 4090"',
+    )
+    record.add_argument("--output", default="", help="Dataset path. Default: recordings/<suite>.json in the package")
+    record.add_argument("--no-guardrail", action="store_true")
 
     sub.add_parser("list", help="List cases in the configured suite")
     return parser
@@ -125,12 +141,21 @@ async def _run(args: argparse.Namespace) -> int:
 
     suite = load_suite(settings.suite)
     store = Store(settings.database_path)
-    descriptors = model_descriptors(names, demo=demo, classifier=bool(settings.guard_model) and not demo)
-    note = (
-        "Recorded fictional results. No model was called."
-        if demo
-        else "Live Ollama run."
+    recording = load_recording(settings.suite) if demo else None
+    if recording is not None:
+        reason = f"{reason}; {recording.source}"
+    descriptors = model_descriptors(
+        names,
+        demo=demo,
+        classifier=bool(settings.guard_model) and not demo,
+        scripted_cloud=recording is not None,
     )
+    if demo and recording is not None:
+        note = recording.replay_note()
+    elif demo:
+        note = "Recorded fictional results. No model was called."
+    else:
+        note = "Live Ollama run."
     print(f"slm-eval {__version__}  {'demo' if demo else 'live'}  {reason}")
     print(f"suite {suite.id} · {len(suite.cases)} cases · models: {', '.join(names)}")
 
@@ -154,6 +179,7 @@ async def _run(args: argparse.Namespace) -> int:
             judge_model=None if demo else settings.judge_model,
             guard_model=None if demo else settings.guard_model,
             json_dir=settings.data_dir / "runs",
+            recording=recording,
         )
     finally:
         if client is not None:
@@ -191,11 +217,43 @@ def _list(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _record_cmd(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    settings = load_settings()
+    if args.suite:
+        settings = _replace(settings, suite=args.suite)
+    requested = [part.strip() for part in args.models.split(",") if part.strip()] or settings.models
+    output = Path(args.output) if args.output else None
+    print("slm-eval record · local only · Ollama Cloud is not called")
+    try:
+        path = await run_record(
+            settings,
+            models=requested,
+            hardware=args.hardware or None,
+            output=output,
+            include_guard=not args.no_guardrail,
+        )
+    except SystemExit as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    except ModelError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    print(f"\nwrote {path}")
+    print("source: recorded from real local runs")
+    print("Commit this file so demo mode replays it.")
+    print("gpt-oss:20b is not in the file. Demo mode still labels that row as a scripted baseline.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
     if args.cmd == "list":
         return _list(args)
+    if args.cmd == "record":
+        return asyncio.run(_record_cmd(args))
     if args.cmd == "serve":
         import uvicorn
 

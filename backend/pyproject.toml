@@ -29,7 +29,7 @@ where = ["."]
 include = ["slm_eval*"]
 
 [tool.setuptools.package-data]
-slm_eval = ["suites/*/*.yaml"]
+slm_eval = ["suites/*/*.yaml", "recordings/*.json"]
 
 [tool.ruff]
 line-length = 120

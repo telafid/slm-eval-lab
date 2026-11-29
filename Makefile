@@ -1,4 +1,4 @@
-.PHONY: demo test lint dev-api dev-web
+.PHONY: demo test lint dev-api dev-web record
 
 demo:
 	docker compose up --build
@@ -14,3 +14,8 @@ dev-api:
 
 dev-web:
 	cd frontend && npm run dev
+
+# Local Ollama only. Does not call Ollama Cloud.
+# Example: make record ARGS='--hardware "WSL2 Ubuntu, NVIDIA RTX 4090"'
+record:
+	cd backend && python3 -m slm_eval record $(ARGS)

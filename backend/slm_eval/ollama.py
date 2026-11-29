@@ -11,6 +11,7 @@ those calls are still billed by Ollama.
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass, field
 
@@ -56,6 +57,10 @@ def tags_url(host: str) -> str:
     if base.endswith("/v1"):
         base = base[:-3]
     return base + "/api/tags"
+
+
+def pull_url(host: str) -> str:
+    return tags_url(host).removesuffix("/tags") + "/pull"
 
 
 def build_chat_body(
@@ -202,21 +207,69 @@ class OllamaClient:
             return True, "reachable"
         return False, f"HTTP {response.status_code}"
 
-    async def has_model(self, name: str) -> bool:
+    async def list_models(self) -> dict[str, dict]:
         url = tags_url(self.settings.ollama_host)
         try:
-            response = await self.http.get(url, headers=auth_headers(self.settings.ollama_api_key), timeout=3.0)
-        except httpx.HTTPError:
-            return False
+            response = await self.http.get(url, headers=auth_headers(self.settings.ollama_api_key), timeout=5.0)
+        except httpx.HTTPError as exc:
+            raise ModelError(f"Ollama tags request failed: {exc}") from exc
         if response.status_code != 200:
+            raise ModelError(f"Ollama HTTP {response.status_code} listing models")
+        found: dict[str, dict] = {}
+        for item in response.json().get("models") or []:
+            if not isinstance(item, dict):
+                continue
+            info = _model_info(item)
+            for key in (item.get("name"), item.get("model")):
+                if key and key not in found:
+                    found[str(key)] = info
+        return found
+
+    async def pull(self, name: str) -> None:
+        url = pull_url(self.settings.ollama_host)
+        headers = auth_headers(self.settings.ollama_api_key)
+        try:
+            response = await self.http.post(
+                url,
+                json={"name": name, "stream": False},
+                headers=headers,
+                timeout=None,
+            )
+        except httpx.HTTPError as exc:
+            raise ModelError(f"Ollama pull failed for {name}: {exc}") from exc
+        if response.status_code >= 400:
+            raise ModelError(f"Ollama pull HTTP {response.status_code} for {name}: {response.text[:300]}")
+        payload = _last_json(response.text)
+        if isinstance(payload, dict) and payload.get("error"):
+            raise ModelError(f"Ollama pull failed for {name}: {payload['error']}")
+
+    async def has_model(self, name: str) -> bool:
+        try:
+            found = await self.list_models()
+        except ModelError:
             return False
-        models = response.json().get("models") or []
-        names = set()
-        for item in models:
-            if isinstance(item, dict):
-                names.add(item.get("name") or "")
-                names.add(item.get("model") or "")
-        return name in names
+        return name in found
+
+
+def _model_info(item: dict) -> dict:
+    details = item.get("details") or {}
+    return {
+        "digest": item.get("digest") or "",
+        "size": item.get("size"),
+        "parameter_size": details.get("parameter_size") or "",
+        "quantization": details.get("quantization_level") or "",
+        "family": details.get("family") or "",
+    }
+
+
+def _last_json(text: str) -> dict:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    blob = lines[-1] if lines else text
+    try:
+        payload = json.loads(blob)
+    except json.JSONDecodeError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 LOOKUP_PLATE_TOOL = {

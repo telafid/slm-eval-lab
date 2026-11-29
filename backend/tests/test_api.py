@@ -18,6 +18,11 @@ def test_api_seeds_demo_run(tmp_path: Path, monkeypatch):
         assert body["demo"] is True
         meta = client.get("/api/meta").json()
         assert "billed per token" in meta["cloud_notice"]
+        recording = meta["recording"]
+        if recording is not None:
+            assert recording["source"] == "recorded from real local runs"
+            assert "hardware_note" in recording
+            assert "model_digests" in recording
         assert "qwen3:4b" in meta["default_models"]
         assert "gpt-oss:20b" in meta["cloud_examples"]
         assert meta["suite"]["case_count"] == 36
