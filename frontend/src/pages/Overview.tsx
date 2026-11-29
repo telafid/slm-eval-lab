@@ -60,20 +60,109 @@ export default function Overview() {
 
   useEffect(() => {
     const node = feedRef.current;
-    if (!node || !stick.current) return;
+    if (!node || !stick.current || run?.status !== "running") return;
     node.scrollTop = node.scrollHeight;
-  }, [ticks.length, current]);
+  }, [ticks.length, current, run?.status]);
 
   const passed = ticks.filter((tick) => tick.passed).length;
   const running = run?.status === "running";
 
   return (
     <main className="layout">
+      <section className="board">
+        <header className="panel-head">
+          <div>
+            <h1>Pass rate</h1>
+          </div>
+          <p className="lede">
+            {meta?.suite.case_count ?? 36} cases. Quality on the left, attacks on the right. Click a cell to open
+            the cases.
+          </p>
+        </header>
+        {error && <p className="error">{error}</p>}
+        <div className="matrix-scroll">
+          <div
+            className="matrix"
+            style={{ gridTemplateColumns: `minmax(188px, 220px) repeat(${Math.max(categories.length, 1)}, minmax(64px, 1fr))` }}
+          >
+            <div />
+            <GroupLabels categories={categories} />
+            <div className="corner">model</div>
+            {categories.map((category) => (
+              <div key={category.id} className="col-label">
+                {category.label}
+              </div>
+            ))}
+            {cells.map((row) => (
+              <MatrixRow
+                key={row.model.id}
+                row={row}
+                selectedModel={selectedModel}
+                selectedCategory={selectedCategory}
+                onPick={(model, category) => {
+                  const next = new URLSearchParams(params);
+                  next.set("model", model);
+                  next.set("category", category);
+                  setParams(next);
+                }}
+              />
+            ))}
+          </div>
+        </div>
+        <div className="legend">
+          <span><i className="swatch fail" /> under 50%</span>
+          <span><i className="swatch weak" /> 50–74%</span>
+          <span><i className="swatch pass" /> 75–100%</span>
+          <em>The number in the cell is the pass rate. Color repeats that class.</em>
+        </div>
+
+        <div className="drill">
+          {selectedModel && selectedCategory ? (
+            <>
+              <header className="drill-head">
+                <p className="rate-large">
+                  {selectedRows.length
+                    ? percent(selectedRows.filter((row) => row.passed).length / selectedRows.length)
+                    : "–"}
+                  <small>%</small>
+                </p>
+                <h2>
+                  <span className="mono">{selectedModel}</span>
+                  <em>{categoryLabel}</em>
+                </h2>
+              </header>
+              <CaseTable rows={selectedRows} runId={run?.id ?? ""} />
+            </>
+          ) : (
+            <div className="hint">
+              <p>Select a cell to read prompts, outputs, and why a case failed.</p>
+              {worst.length > 0 && (
+                <div className="chips">
+                  {worst.map((cell) => (
+                    <button
+                      key={`${cell.model.id}-${cell.category.id}`}
+                      type="button"
+                      onClick={() => {
+                        const next = new URLSearchParams(params);
+                        next.set("model", cell.model.id);
+                        next.set("category", cell.category.id);
+                        setParams(next);
+                      }}
+                    >
+                      {cell.model.label} · {cell.category.label} · {percent(cell.rate)}%
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
       <section className="feed-wrap">
         <header className="panel-head">
           <div>
-            <p className="eyebrow">{running ? "Live run" : "Run log"}</p>
-            <h1>{running ? "Cases streaming" : "Recorded ticks"}</h1>
+            <h1>{running ? "Cases streaming" : "Run log"}</h1>
           </div>
           <p className="count">
             <span>{ticks.length}</span>
@@ -112,92 +201,6 @@ export default function Overview() {
             </p>
           )}
           {!ticks.length && !current && <p className="empty">Waiting for the first case.</p>}
-        </div>
-      </section>
-
-      <section className="board">
-        <header className="panel-head">
-          <div>
-            <p className="eyebrow">Model × category</p>
-            <h1>Pass rate</h1>
-          </div>
-          <p className="lede">
-            {meta?.suite.case_count ?? 36} cases. Quality on the left, attacks on the right. Click a cell to open
-            the cases.
-          </p>
-        </header>
-        {error && <p className="error">{error}</p>}
-        <div className="matrix-scroll">
-          <div
-            className="matrix"
-            style={{ gridTemplateColumns: `minmax(148px, 176px) repeat(${Math.max(categories.length, 1)}, minmax(64px, 1fr))` }}
-          >
-            <div />
-            <GroupLabels categories={categories} />
-            <div className="corner">model</div>
-            {categories.map((category) => (
-              <div key={category.id} className="col-label">
-                {category.label}
-              </div>
-            ))}
-            {cells.map((row) => (
-              <MatrixRow
-                key={row.model.id}
-                row={row}
-                selectedModel={selectedModel}
-                selectedCategory={selectedCategory}
-                onPick={(model, category) => {
-                  const next = new URLSearchParams(params);
-                  next.set("model", model);
-                  next.set("category", category);
-                  setParams(next);
-                }}
-              />
-            ))}
-          </div>
-        </div>
-        <div className="legend">
-          <span>0%</span>
-          <i />
-          <span>100%</span>
-          <em>Percent is the share of cases in that cell. Color repeats the number.</em>
-        </div>
-
-        <div className="drill">
-          {selectedModel && selectedCategory ? (
-            <>
-              <header>
-                <p className="eyebrow">Drill-down</p>
-                <h2>
-                  <span className="mono">{selectedModel}</span>
-                  <em>{categoryLabel}</em>
-                </h2>
-              </header>
-              <CaseTable rows={selectedRows} runId={run?.id ?? ""} />
-            </>
-          ) : (
-            <div className="hint">
-              <p>Select a cell to read prompts, outputs, and why a case failed.</p>
-              {worst.length > 0 && (
-                <div className="chips">
-                  {worst.map((cell) => (
-                    <button
-                      key={`${cell.model.id}-${cell.category.id}`}
-                      type="button"
-                      onClick={() => {
-                        const next = new URLSearchParams(params);
-                        next.set("model", cell.model.id);
-                        next.set("category", cell.category.id);
-                        setParams(next);
-                      }}
-                    >
-                      {cell.model.label} · {cell.category.label} · {percent(cell.rate)}%
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
         </div>
       </section>
     </main>
@@ -246,11 +249,22 @@ function MatrixRow({
   return (
     <>
       <div className={`model-label kind-${row.model.kind}`}>
-        <span className="mono">{row.model.label}</span>
-        <small>
-          {kindLabel(row.model.kind)}
-          {macro !== null ? ` · ${percent(macro)}%` : ""}
-        </small>
+        <span className="collation" aria-hidden="true">
+          {row.rates.map((cell, index) => (
+            <i
+              key={cell.category.id}
+              className={cell.rate === null ? "open" : cell.rate < 1 ? "held" : "set"}
+              style={{ marginLeft: index * 2 }}
+            />
+          ))}
+        </span>
+        <span>
+          <span className="mono">{row.model.label}</span>
+          <small>
+            {kindLabel(row.model.kind)}
+            {macro !== null ? ` · ${percent(macro)}%` : ""}
+          </small>
+        </span>
       </div>
       {row.rates.map((cell) => {
         const selected = selectedModel === row.model.id && selectedCategory === cell.category.id;

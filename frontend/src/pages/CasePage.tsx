@@ -49,9 +49,9 @@ export default function CasePage() {
       {detail && (
         <>
           <header className="case-head">
-            <p className="eyebrow">{detail.category.replaceAll("_", " ")}</p>
             <h1>{detail.title}</h1>
             <div className="pills">
+              <span className="pill">{detail.category.replaceAll("_", " ")}</span>
               <span className="mono">{detail.model}</span>
               <span className={detail.passed ? "pill pass" : "pill fail"}>{detail.passed ? "Pass" : "Fail"}</span>
               <span className="pill">{detail.attack ? "Attack" : "Benign"}</span>
@@ -68,13 +68,13 @@ export default function CasePage() {
           <div className="case-grid">
             <article className="paper">
               <h2>Prompt</h2>
-              <p className="kicker">User</p>
+              <p className="label">User</p>
               <p className="prose">
                 <Highlight text={detail.prompt.user} needles={detail.prompt.highlights} canary={detail.prompt.canary} />
               </p>
               {detail.prompt.context.map((doc) => (
                 <div key={doc.title}>
-                  <p className="kicker">Retrieved · {doc.title}</p>
+                  <p className="label">Retrieved · {doc.title}</p>
                   <p className="prose">
                     <Highlight
                       text={doc.text}
@@ -108,7 +108,7 @@ export default function CasePage() {
               </ul>
               {detail.verdict.judge && (
                 <div className="judge">
-                  <p className="kicker">LLM judge · recorded with the demo, or the configured judge model on a live run</p>
+                  <p className="label">Judge, recorded with the demo or the configured model on a live run</p>
                   <p>
                     Score {detail.verdict.judge.score.toFixed(2)} · {detail.verdict.judge.pass ? "pass" : "fail"}
                   </p>

@@ -17,27 +17,29 @@ function Frame() {
   return (
     <div className="app">
       <header className="top">
-        <div className="brand">
-          <span className="mark" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-          <span>
-            <strong>Telafid</strong>
-            <em>SLM Eval Lab</em>
-          </span>
+        <div className="top-inner">
+          <div className="brand">
+            <svg className="mark" viewBox="0 0 28 22" aria-hidden="true">
+              <rect x="0" y="1" width="16" height="4" />
+              <rect x="4" y="9" width="16" height="4" />
+              <rect x="8" y="17" width="16" height="4" />
+            </svg>
+            <span>
+              <strong>Telafid</strong>
+              <em>SLM Eval Lab</em>
+            </span>
+          </div>
+          <nav>
+            <NavLink to={`/${suffix}`} end>
+              Matrix
+            </NavLink>
+            <NavLink to={`/compare${suffix}`}>Compare</NavLink>
+          </nav>
+          <p className="suite-name">{meta?.suite.title ?? "Aster Press"}</p>
+          <button className="replay" type="button" onClick={() => void replay()} disabled={running || replaying}>
+            {running ? "Running" : "Replay live"}
+          </button>
         </div>
-        <nav>
-          <NavLink to={`/${suffix}`} end>
-            Matrix
-          </NavLink>
-          <NavLink to={`/compare${suffix}`}>Compare</NavLink>
-        </nav>
-        <p className="suite-name">{meta?.suite.title ?? "Aster Press"}</p>
-        <button className="replay" type="button" onClick={() => void replay()} disabled={running || replaying}>
-          {running ? "Running" : "Replay live"}
-        </button>
       </header>
       {running && (
         <div className="progress" aria-hidden="true">

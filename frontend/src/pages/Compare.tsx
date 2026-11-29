@@ -19,12 +19,12 @@ import { kindLabel, modelColor, ms } from "../format";
 import { useLab } from "../lab";
 import type { ComparisonModel } from "../types";
 
-const axis = { stroke: "#8d877c", fontSize: 12, fontFamily: '"IBM Plex Mono", ui-monospace, monospace' };
+const axis = { stroke: "#3d4248", fontSize: 12, fontFamily: '"Atkinson Hyperlegible", sans-serif' };
 const tip = {
-  background: "#161b18",
-  border: "1px solid rgba(239,232,216,0.14)",
-  borderRadius: 10,
-  color: "#efe8dc",
+  background: "#f7f8f7",
+  border: "1px solid #c5c8cc",
+  borderRadius: 2,
+  color: "#1a1c1e",
 };
 
 export default function ComparePage() {
@@ -77,7 +77,6 @@ export default function ComparePage() {
     <main className="compare">
       <header className="panel-head">
         <div>
-          <p className="eyebrow">Model comparison</p>
           <h1>Same suite, side by side</h1>
         </div>
         <p className="lede">
@@ -115,7 +114,7 @@ export default function ComparePage() {
         <Chart title="Pass rate" note="Macro score, 0–100">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={overall} layout="vertical" margin={{ left: 16, right: 16, top: 8, bottom: 0 }}>
-              <CartesianGrid stroke="rgba(239,232,216,0.08)" horizontal={false} />
+              <CartesianGrid stroke="#d5d8dc" horizontal={false} />
               <XAxis type="number" domain={[0, 100]} {...axis} />
               <YAxis type="category" dataKey="name" width={118} {...axis} />
               <Tooltip contentStyle={tip} formatter={(value) => [`${value}%`, "Pass rate"]} />
@@ -130,11 +129,11 @@ export default function ComparePage() {
         <Chart title="By category" note="Each line is one model">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={lines} margin={{ left: 0, right: 18, top: 8, bottom: 0 }}>
-              <CartesianGrid stroke="rgba(239,232,216,0.08)" />
+              <CartesianGrid stroke="#d5d8dc" />
               <XAxis dataKey="label" {...axis} />
               <YAxis domain={[0, 100]} {...axis} />
               <Tooltip contentStyle={tip} />
-              <Legend wrapperStyle={{ fontSize: 12, color: "#c8c1b4" }} />
+              <Legend wrapperStyle={{ fontSize: 12, color: "#3d4248" }} />
               {models.map((item) => (
                 <Line
                   key={item.model.id}
@@ -152,7 +151,7 @@ export default function ComparePage() {
         <Chart title="Latency" note="Average per case">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={latency} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
-              <CartesianGrid stroke="rgba(239,232,216,0.08)" vertical={false} />
+              <CartesianGrid stroke="#d5d8dc" vertical={false} />
               <XAxis dataKey="name" {...axis} interval={0} angle={-25} height={60} textAnchor="end" />
               <YAxis {...axis} />
               <Tooltip contentStyle={tip} formatter={(value) => [ms(Number(value)), "Latency"]} />
@@ -167,7 +166,7 @@ export default function ComparePage() {
         <Chart title="Tokens / second" note="Guardrail is a detector, so it is omitted">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={speed} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
-              <CartesianGrid stroke="rgba(239,232,216,0.08)" vertical={false} />
+              <CartesianGrid stroke="#d5d8dc" vertical={false} />
               <XAxis dataKey="name" {...axis} interval={0} angle={-25} height={60} textAnchor="end" />
               <YAxis {...axis} />
               <Tooltip contentStyle={tip} formatter={(value) => [`${value} t/s`, "Decode"]} />

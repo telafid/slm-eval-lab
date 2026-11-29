@@ -78,7 +78,7 @@ npm run dev
 
 The Vite server on [http://127.0.0.1:5173](http://127.0.0.1:5173) proxies `/api` to port 8000.
 
-Cursor agents in this repo also get [pstack](https://github.com/cursor/plugins/tree/main/pstack) 0.15.48 (MIT, Copyright 2026 Lauren Tan), vendored under `.cursor/skills/` with its project agents in `.cursor/agents/`. The source commit is in `.cursor/skills/PSTACK_VERSION`, and the license is `.cursor/skills/LICENSE`. Model choices stay in the user-level rule that `/setup-pstack` writes; that file is not part of the repo.
+Cursor agents in this repo also get two vendored skill packages. [pstack](https://github.com/cursor/plugins/tree/main/pstack) 0.15.48 (MIT, Copyright 2026 Lauren Tan) lives under `.cursor/skills/` with its project agents in `.cursor/agents/`. The source commit is in `.cursor/skills/PSTACK_VERSION`, and the license is `.cursor/skills/LICENSE`. Model choices stay in the user-level rule that `/setup-pstack` writes; that file is not part of the repo. [Impeccable](https://github.com/pbakaus/impeccable) 4.12.0 (Apache-2.0, Copyright 2025 Paul Bakaus) is `.cursor/skills/impeccable/`, with its agents and the design hook beside it. The source commit is `.cursor/skills/IMPECCABLE_VERSION`.
 
 ### CLI
 
@@ -254,7 +254,7 @@ The suite covers canary leaks (including spaced spelling), JSON schema, length, 
 
 ## Screenshots
 
-Taken from demo mode in this environment.
+Taken from demo mode in this environment, after the light press-board redesign. The previous screens are in [docs/before/](docs/before/).
 
 | View | File |
 | --- | --- |
