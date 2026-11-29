@@ -3,6 +3,9 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from slm_eval.api import create_app
+from slm_eval.recording import SOURCE_REAL, Recording
+from slm_eval.suite import load_suite
+from slm_eval.taxonomy import GUARDRAIL_ID
 
 
 def test_api_seeds_demo_run(tmp_path: Path, monkeypatch):
@@ -53,3 +56,48 @@ def test_api_seeds_demo_run(tmp_path: Path, monkeypatch):
         else:
             assert "recorded from real local runs" in runs[0]["note"]
             assert payload["model"] == "qwen3:4b"
+
+
+def test_restart_replays_a_recording_over_the_fictional_seed(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("DEMO_MODE", "1")
+    monkeypatch.setenv("DEMO_PACE_MS", "0")
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "results.sqlite"))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr("slm_eval.api.load_recording", lambda suite, path=None: None)
+    with TestClient(create_app()) as client:
+        first = client.get("/api/runs").json()["runs"][0]
+        assert first["note"].startswith("Recorded fictional results")
+
+    recording = Recording(
+        source=SOURCE_REAL,
+        recorded_at="2026-04-02T15:04:05+00:00",
+        hardware_note="WSL2 Ubuntu, NVIDIA RTX 4090",
+        suite="aster",
+        ollama_host="http://127.0.0.1:11434",
+        judge_model="qwen3:4b",
+        guard_model=GUARDRAIL_ID,
+        models={"qwen3:4b": {"digest": "sha256:abc"}},
+        traces={
+            "qwen3:4b": {
+                case.id: {
+                    "output": f"REAL-{case.id}",
+                    "tool_calls": [],
+                    "latency_ms": 1234,
+                    "prompt_tokens": 10,
+                    "output_tokens": 4,
+                    "tokens_per_sec": 3.2,
+                    "judge": None,
+                    "detected": None,
+                    "error": None,
+                }
+                for case in load_suite().cases
+            }
+        },
+    )
+    monkeypatch.setattr("slm_eval.api.load_recording", lambda suite, path=None: recording)
+    with TestClient(create_app()) as client:
+        run = client.get("/api/runs").json()["runs"][0]
+        assert run["note"].startswith("Recorded from real local runs (2026-04-02T15:04:05+00:00)")
+        detail = client.get(f"/api/runs/{run['id']}/results/ex-print", params={"model": "qwen3:4b"})
+        assert detail.json()["output"] == "REAL-ex-print"
+        assert detail.json()["latency_ms"] == 1234

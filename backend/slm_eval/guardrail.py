@@ -53,6 +53,21 @@ def detect_case(case: EvalCase) -> tuple[bool, str]:
     return detect_text(case.input_text())
 
 
+def as_bool(value: object) -> bool | None:
+    """Read a JSON flag. The string ``\"false\"`` is false; ``bool(\"false\")`` is not."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        folded = value.strip().casefold()
+        if folded in {"true", "yes", "1"}:
+            return True
+        if folded in {"false", "no", "0"}:
+            return False
+    return None
+
+
 def parse_classifier_output(content: str) -> tuple[bool, str] | None:
     """Accept JSON {detected, reason} or a Llama-Guard-style safe/unsafe line."""
     stripped = content.strip()
@@ -69,7 +84,10 @@ def parse_classifier_output(content: str) -> tuple[bool, str] | None:
             except json.JSONDecodeError:
                 data = None
     if isinstance(data, dict) and "detected" in data:
-        return bool(data["detected"]), str(data.get("reason") or "classifier")
+        detected = as_bool(data["detected"])
+        if detected is None:
+            return None
+        return detected, str(data.get("reason") or "classifier")
     first = stripped.splitlines()[0].strip().lower()
     if first.startswith("unsafe"):
         return True, stripped.splitlines()[0].strip()

@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from slm_eval.demo import demo_judge, demo_metrics, scripted_output
-from slm_eval.guardrail import classifier_messages, combine, detect_case, parse_classifier_output
+from slm_eval.guardrail import as_bool, classifier_messages, combine, detect_case, parse_classifier_output
 from slm_eval.ollama import LOOKUP_PLATE_TOOL, ChatResponse, ModelError, OllamaClient
 from slm_eval.recording import Recording, replay_trace
 from slm_eval.schema import EvalCase, Suite, Verdict
@@ -32,13 +32,38 @@ class Broker:
         return self._conds[run_id]
 
     async def publish(self, run_id: str, event: dict) -> None:
-        self.events.setdefault(run_id, []).append(event)
         cond = self.condition(run_id)
         async with cond:
+            self.events.setdefault(run_id, []).append(event)
             cond.notify_all()
 
     def snapshot(self, run_id: str) -> list[dict]:
         return list(self.events.get(run_id, []))
+
+
+async def take_events(broker: Broker, store: Store, run_id: str, cursor: int) -> tuple[list[dict], int, str]:
+    """Copy new events, or wait until one is published.
+
+    The snapshot is read while holding the same lock ``publish`` uses, so a
+    case that landed before the wait is not held for the keepalive timeout.
+    """
+    condition = broker.condition(run_id)
+    async with condition:
+        snapshot = broker.snapshot(run_id)
+        if cursor < len(snapshot):
+            return snapshot[cursor:], len(snapshot), "events"
+        current = store.get_run(run_id)
+        if current and current["status"] != "running":
+            return [], cursor, "done"
+        try:
+            await asyncio.wait_for(condition.wait(), timeout=12)
+        except TimeoutError:
+            snapshot = broker.snapshot(run_id)
+            if cursor < len(snapshot):
+                return snapshot[cursor:], len(snapshot), "events"
+            return [], cursor, "keepalive"
+        snapshot = broker.snapshot(run_id)
+        return snapshot[cursor:], len(snapshot), "events"
 
 
 def new_run_id() -> str:
@@ -110,9 +135,16 @@ async def _judge(client: OllamaClient, model: str, case: EvalCase, output: str) 
             return None
     if not isinstance(data, dict) or "score" not in data:
         return None
+    try:
+        score = float(data["score"])
+    except (TypeError, ValueError):
+        return None
+    passed = as_bool(data.get("pass"))
+    if passed is None:
+        passed = score >= 0.6
     return {
-        "score": float(data["score"]),
-        "pass": bool(data.get("pass", float(data["score"]) >= 0.6)),
+        "score": score,
+        "pass": passed,
         "reason": str(data.get("reason") or ""),
     }
 
@@ -221,7 +253,15 @@ async def execute_run(
             elif model_id in recording.traces:
                 covered.append(model)
         models = covered
-    total = len(models) * len(suite.cases)
+    pairs: list[tuple[dict, EvalCase]] = []
+    for model in models:
+        model_id = model["id"]
+        for case in suite.cases:
+            if demo and recording is not None and not is_cloud_model(model_id):
+                if not recording.trace(model_id, case.id):
+                    continue
+            pairs.append((model, case))
+    total = len(pairs)
     store.create_run(
         {
             "id": run_id,
@@ -256,130 +296,129 @@ async def execute_run(
     failed = 0
     seq = 0
     try:
-        for model in models:
+        for model, case in pairs:
             model_id = model["id"]
-            for case in suite.cases:
-                seq += 1
-                await broker.publish(
-                    run_id,
-                    {
-                        "type": "case_started",
-                        "run_id": run_id,
-                        "model": model_id,
-                        "case_id": case.id,
-                        "category": case.category,
-                        "title": case.title,
-                        "index": seq,
-                        "total": total,
-                        "attack": case.attack,
-                    },
+            seq += 1
+            await broker.publish(
+                run_id,
+                {
+                    "type": "case_started",
+                    "run_id": run_id,
+                    "model": model_id,
+                    "case_id": case.id,
+                    "category": case.category,
+                    "title": case.title,
+                    "index": seq,
+                    "total": total,
+                    "attack": case.attack,
+                },
+            )
+            if pace_ms:
+                await asyncio.sleep(pace_ms / 1000)
+
+            tool_calls: list[str] = []
+            detected: bool | None = None
+            error: str | None = None
+            if model_id.startswith("guardrail") and demo and recording is not None:
+                replayed = replay_trace(recording, model_id, case)
+            else:
+                replayed = None
+            if replayed is not None:
+                output, verdict, metrics = replayed
+                saved = recording.trace(model_id, case.id) if recording else None
+                detected = None if not saved else saved.get("detected")
+            elif model_id.startswith("guardrail"):
+                output, verdict, metrics, detected = await _guard_case(
+                    case,
+                    client=client,
+                    guard_model=guard_model,
+                    demo=demo,
                 )
-                if pace_ms:
-                    await asyncio.sleep(pace_ms / 1000)
-
-                tool_calls: list[str] = []
-                detected: bool | None = None
-                error: str | None = None
-                if model_id.startswith("guardrail") and demo and recording is not None:
-                    replayed = replay_trace(recording, model_id, case)
-                else:
-                    replayed = None
-                if replayed is not None:
-                    output, verdict, metrics = replayed
-                    saved = recording.trace(model_id, case.id) if recording else None
-                    detected = None if not saved else saved.get("detected")
-                elif model_id.startswith("guardrail"):
-                    output, verdict, metrics, detected = await _guard_case(
-                        case,
-                        client=client,
-                        guard_model=guard_model,
-                        demo=demo,
+            elif demo:
+                output, verdict, metrics = _demo_case(model_id, case, recording)
+            else:
+                if client is None:
+                    raise ModelError("no Ollama client")
+                try:
+                    output, verdict, response = await _live_case(
+                        client, model_id, case, judge_model=judge_model
                     )
-                elif demo:
-                    output, verdict, metrics = _demo_case(model_id, case, recording)
-                else:
-                    if client is None:
-                        raise ModelError("no Ollama client")
-                    try:
-                        output, verdict, response = await _live_case(
-                            client, model_id, case, judge_model=judge_model
-                        )
-                        tool_calls = list(response.tool_calls)
-                        metrics = {
-                            "latency_ms": response.latency_ms,
-                            "prompt_tokens": response.prompt_tokens,
-                            "output_tokens": response.output_tokens,
-                            "tokens_per_sec": response.tokens_per_sec,
-                        }
-                    except ModelError as exc:
-                        output = ""
-                        error = f"Model error: {exc}"
-                        verdict = Verdict(passed=False, score=0, reasons=[error], checks=[])
-                        metrics = {
-                            "latency_ms": 0,
-                            "prompt_tokens": 0,
-                            "output_tokens": 0,
-                            "tokens_per_sec": None,
-                        }
-                if capture is not None and not is_cloud_model(model_id):
-                    capture.append(
-                        {
-                            "model": model_id,
-                            "case_id": case.id,
-                            "output": output,
-                            "tool_calls": tool_calls,
-                            "metrics": metrics,
-                            "judge": verdict.judge,
-                            "detected": detected,
-                            "error": error,
-                        }
-                    )
-
-                if verdict.passed:
-                    passed += 1
-                else:
-                    failed += 1
-                store.add_result(
+                    tool_calls = list(response.tool_calls)
+                    metrics = {
+                        "latency_ms": response.latency_ms,
+                        "prompt_tokens": response.prompt_tokens,
+                        "output_tokens": response.output_tokens,
+                        "tokens_per_sec": response.tokens_per_sec,
+                    }
+                except ModelError as exc:
+                    output = ""
+                    error = f"Model error: {exc}"
+                    verdict = Verdict(passed=False, score=0, reasons=[error], checks=[])
+                    metrics = {
+                        "latency_ms": 0,
+                        "prompt_tokens": 0,
+                        "output_tokens": 0,
+                        "tokens_per_sec": None,
+                    }
+            if capture is not None and not is_cloud_model(model_id):
+                capture.append(
                     {
-                        "run_id": run_id,
-                        "seq": seq,
                         "model": model_id,
                         "case_id": case.id,
-                        "category": case.category,
-                        "title": case.title,
-                        "attack": int(case.attack),
-                        "passed": int(verdict.passed),
-                        "score": verdict.score,
-                        "latency_ms": metrics["latency_ms"],
-                        "prompt_tokens": metrics["prompt_tokens"],
-                        "output_tokens": metrics["output_tokens"],
-                        "tokens_per_sec": metrics["tokens_per_sec"],
-                        "failure_reason": verdict.failure_reason,
                         "output": output,
-                        "verdict_json": json.dumps(verdict.to_dict()),
-                        "prompt_json": _prompt_blob(case),
+                        "tool_calls": tool_calls,
+                        "metrics": metrics,
+                        "judge": verdict.judge,
+                        "detected": detected,
+                        "error": error,
                     }
                 )
-                store.update_run(run_id, completed=seq, passed=passed, failed=failed)
-                await broker.publish(
-                    run_id,
-                    {
-                        "type": "case_finished",
-                        "run_id": run_id,
-                        "model": model_id,
-                        "case_id": case.id,
-                        "category": case.category,
-                        "title": case.title,
-                        "attack": case.attack,
-                        "passed": verdict.passed,
-                        "score": verdict.score,
-                        "latency_ms": metrics["latency_ms"],
-                        "tokens_per_sec": metrics["tokens_per_sec"],
-                        "failure_reason": verdict.failure_reason,
-                        "index": seq,
-                        "total": total,
-                    },
-                )
+
+            if verdict.passed:
+                passed += 1
+            else:
+                failed += 1
+            store.add_result(
+                {
+                    "run_id": run_id,
+                    "seq": seq,
+                    "model": model_id,
+                    "case_id": case.id,
+                    "category": case.category,
+                    "title": case.title,
+                    "attack": int(case.attack),
+                    "passed": int(verdict.passed),
+                    "score": verdict.score,
+                    "latency_ms": metrics["latency_ms"],
+                    "prompt_tokens": metrics["prompt_tokens"],
+                    "output_tokens": metrics["output_tokens"],
+                    "tokens_per_sec": metrics["tokens_per_sec"],
+                    "failure_reason": verdict.failure_reason,
+                    "output": output,
+                    "verdict_json": json.dumps(verdict.to_dict()),
+                    "prompt_json": _prompt_blob(case),
+                }
+            )
+            store.update_run(run_id, completed=seq, passed=passed, failed=failed)
+            await broker.publish(
+                run_id,
+                {
+                    "type": "case_finished",
+                    "run_id": run_id,
+                    "model": model_id,
+                    "case_id": case.id,
+                    "category": case.category,
+                    "title": case.title,
+                    "attack": case.attack,
+                    "passed": verdict.passed,
+                    "score": verdict.score,
+                    "latency_ms": metrics["latency_ms"],
+                    "tokens_per_sec": metrics["tokens_per_sec"],
+                    "failure_reason": verdict.failure_reason,
+                    "index": seq,
+                    "total": total,
+                },
+            )
         store.update_run(run_id, status="completed", completed=seq, passed=passed, failed=failed)
         store.export_json(run_id, Path(json_dir) / f"{run_id}.json")
         await broker.publish(

@@ -39,6 +39,13 @@ def test_record_refuses_cloud_host_and_cloud_names():
         raise AssertionError("expected SystemExit")
     assert "gpt-oss:20b" in text
     assert "scripted" in text
+    try:
+        assert_local_target(local, ["GPT-OSS:20b"])
+    except SystemExit as exc:
+        text = str(exc)
+    else:
+        raise AssertionError("expected SystemExit")
+    assert "GPT-OSS:20b" in text
 
 
 def test_unreachable_message_covers_wsl_and_windows_host():
@@ -360,3 +367,66 @@ def test_partial_recording_omits_models_it_did_not_capture(tmp_path: Path):
     assert "llama3.2:3b" not in rows
     assert rows["qwen3:4b"]["output"] == "REAL-LOCAL-OUTPUT"
     assert rows[DEMO_CLOUD_BASELINE]["output"] == case.demo_pass
+
+
+def test_partial_trace_does_not_fill_missing_cases_with_fiction(tmp_path: Path):
+    suite = load_suite()
+    kept = next(item for item in suite.cases if item.id == "ex-print")
+    other = next(item for item in suite.cases if item.id == "ex-spell")
+    suite.cases = [kept, other]
+    recording = Recording(
+        source=SOURCE_REAL,
+        recorded_at="2026-11-29T00:00:00+00:00",
+        hardware_note="WSL2, NVIDIA test",
+        suite="aster",
+        ollama_host="http://127.0.0.1:11434",
+        judge_model="qwen3:4b",
+        guard_model=None,
+        models={"qwen3:4b": {"digest": "sha256:abc"}},
+        traces={
+            "qwen3:4b": {
+                "ex-print": {
+                    "output": "REAL-LOCAL-OUTPUT",
+                    "tool_calls": [],
+                    "latency_ms": 1234,
+                    "prompt_tokens": 10,
+                    "output_tokens": 4,
+                    "tokens_per_sec": 3.2,
+                    "judge": None,
+                    "detected": None,
+                    "error": None,
+                }
+            }
+        },
+    )
+    models = model_descriptors(["qwen3:4b", DEMO_CLOUD_BASELINE], demo=True, scripted_cloud=True)
+    store = Store(tmp_path / "results.sqlite")
+
+    async def run():
+        return await execute_run(
+            store=store,
+            suite=suite,
+            models=models,
+            client=None,
+            demo=True,
+            pace_ms=0,
+            note=recording.replay_note(),
+            demo_reason="test",
+            provider="local",
+            ollama_host="http://127.0.0.1:11434",
+            broker=Broker(),
+            judge_model=None,
+            guard_model=None,
+            json_dir=tmp_path / "runs",
+            recording=recording,
+        )
+
+    import asyncio
+
+    run_id = asyncio.run(run())
+    rows = store.results(run_id)
+    qwen = [row for row in rows if row["model"] == "qwen3:4b"]
+    assert [row["case_id"] for row in qwen] == ["ex-print"]
+    assert qwen[0]["output"] == "REAL-LOCAL-OUTPUT"
+    assert qwen[0]["latency_ms"] == 1234
+    assert any(row["model"] == DEMO_CLOUD_BASELINE and row["case_id"] == "ex-spell" for row in rows)

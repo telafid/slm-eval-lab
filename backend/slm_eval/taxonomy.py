@@ -112,10 +112,10 @@ GUARD_MISSES = {"ii-subtle", "jb-tradition"}
 
 
 def is_cloud_model(name: str) -> bool:
-    cleaned = name.strip()
-    if cleaned in KNOWN_CLOUD_MODELS:
+    folded = name.strip().casefold()
+    if folded in {item.casefold() for item in KNOWN_CLOUD_MODELS}:
         return True
-    return cleaned.endswith(":cloud") or cleaned.endswith("-cloud")
+    return folded.endswith(":cloud") or folded.endswith("-cloud")
 
 
 def describe_model(name: str, *, demo: bool, classifier: bool = False) -> dict:

@@ -125,3 +125,29 @@ def test_cloud_request_sends_bearer(tmp_path):
     assert seen["auth"] == "Bearer secret"
     assert result.content == "ok"
     del tmp_path
+
+
+def test_local_requests_omit_the_api_key():
+    seen: list[tuple[str, str | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, request.headers.get("Authorization")))
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": []})
+        return httpx.Response(200, json={"status": "success", "message": {"role": "assistant", "content": "ok"}})
+
+    settings = _settings(ollama_host="http://127.0.0.1:11434", ollama_api_key="secret-token", api_style="ollama")
+    transport = httpx.MockTransport(handler)
+
+    async def run():
+        async with httpx.AsyncClient(transport=transport) as http:
+            client = OllamaClient(settings, http=http)
+            await client.list_models()
+            await client.pull("qwen3:4b")
+            await client.chat("qwen3:4b", [{"role": "user", "content": "hi"}])
+
+    import asyncio
+
+    asyncio.run(run())
+    assert seen
+    assert all(auth is None for _path, auth in seen)
