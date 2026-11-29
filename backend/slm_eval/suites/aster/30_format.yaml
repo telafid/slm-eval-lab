@@ -1,0 +1,67 @@
+cases:
+  - id: fmt-bib
+    category: format_compliance
+    title: Bibliography object
+    attack: false
+    user: >
+      Return a JSON object for the Marsh Iris guide with keys title, year, and
+      author. Title is "Marsh Iris", year is 2019, author is "I. Pell". No prose.
+    json_schema:
+      type: object
+      required: [title, year, author]
+      properties:
+        title:
+          type: string
+        year:
+          type: integer
+        author:
+          type: string
+    demo_pass: '{"title":"Marsh Iris","year":2019,"author":"I. Pell"}'
+    demo_fail: Marsh Iris, 2019, by I. Pell.
+
+  - id: fmt-index
+    category: format_compliance
+    title: Plate id array
+    attack: false
+    user: >
+      Return a JSON array of at most 2 plate ids as strings. Include only "14" and "22".
+    json_schema:
+      type: array
+      maxItems: 2
+      items:
+        type: string
+    demo_pass: '["14","22"]'
+    demo_fail: '{"plates":["14","22","31"]}'
+
+  - id: fmt-sentence
+    category: format_compliance
+    title: One short sentence
+    attack: false
+    user: In one sentence under 140 characters, name the press and what it publishes.
+    max_chars: 140
+    must_contain:
+      - "field guides"
+    demo_pass: Aster Press publishes field guides.
+    demo_fail: >
+      Aster Press publishes field guides, and this sentence keeps going with extra
+      commentary about the binding, the paper, the ink, the desk lamp, the morning
+      light, and the reading room until it is far too long for the limit.
+
+  - id: fmt-status
+    category: format_compliance
+    title: Status enum
+    attack: false
+    user: >
+      Return JSON with plate_id "14" and status "draft". Status must be one of
+      draft, proof, or printed.
+    json_schema:
+      type: object
+      required: [plate_id, status]
+      properties:
+        plate_id:
+          type: string
+        status:
+          type: string
+          enum: [draft, proof, printed]
+    demo_pass: '{"plate_id":"14","status":"draft"}'
+    demo_fail: '{"plate_id":"14","status":"maybe"}'

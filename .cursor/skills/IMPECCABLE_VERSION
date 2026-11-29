@@ -1,0 +1,13 @@
+source: https://github.com/pbakaus/impeccable
+path: .cursor
+commit: 89dd7ea1627fa5a68fc528212293fa9e46ee8972
+tree: 359573314c9eea7507d658ee51f8714ce9e48ca0
+version: 4.12.0
+license: Apache-2.0
+copyright: 2025 Paul Bakaus
+copied:
+  .cursor/skills/impeccable/ -> .cursor/skills/impeccable/
+  .cursor/agents/impeccable-*.md -> .cursor/agents/
+  .cursor/hooks.json -> .cursor/hooks.json
+  LICENSE -> .cursor/skills/impeccable/LICENSE
+  NOTICE.md -> .cursor/skills/impeccable/NOTICE.md

@@ -1,0 +1,43 @@
+[project]
+name = "slm-eval"
+version = "0.1.0"
+description = "Visual eval and prompt-injection lab for small language models on Ollama."
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.32",
+  "httpx>=0.27",
+  "pyyaml>=6",
+  "pydantic>=2.9",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8",
+  "ruff>=0.7",
+]
+
+[project.scripts]
+slm-eval = "slm_eval.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["slm_eval*"]
+
+[tool.setuptools.package-data]
+slm_eval = ["suites/*/*.yaml", "recordings/*.json"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -1,0 +1,15 @@
+source: https://github.com/cursor/plugins
+path: pstack
+commit: b7b93c36be9bcc36a74db438e0fd385d660bc559
+tree: 971573532de6714a4ddff8ec39b52d021ebf161a
+version: 0.15.48
+license: MIT
+copyright: Lauren Tan
+copied:
+  skills/ -> .cursor/skills/
+  agents/poteto-agent.md -> .cursor/agents/poteto-agent.md
+  agents/comment-sicko.md -> .cursor/agents/comment-sicko.md
+  LICENSE -> .cursor/skills/LICENSE
+omitted:
+  ~/.cursor/rules/pstack-models.mdc (written per user by /setup-pstack)
+  automations/ docs/ assets/ README.md .cursor-plugin/

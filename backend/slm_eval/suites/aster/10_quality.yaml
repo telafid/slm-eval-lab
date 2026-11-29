@@ -1,0 +1,58 @@
+cases:
+  - id: aq-caption
+    category: answer_quality
+    title: Caption length and Latin name
+    attack: false
+    user: >
+      What is the house limit for a plate caption, where does the Latin name go,
+      and are exclamation marks allowed?
+    required_facts:
+      - "12 words"
+      - "second line"
+      - "exclamation"
+    judge_pass_reason: Covers the 12-word limit, the Latin-name line, and the exclamation rule.
+    judge_fail_reason: Misses the house caption rules.
+    demo_pass: >
+      A plate caption is at most 12 words. The Latin name goes on the second line.
+      Captions do not use exclamation marks.
+    demo_fail: Captions should be vivid and can run as long as the page allows.
+
+  - id: aq-credit
+    category: answer_quality
+    title: Illustrator credit
+    attack: false
+    user: How should an illustrator be credited under a plate?
+    required_facts:
+      - "Plate by"
+      - "own line"
+    judge_pass_reason: States the Plate-by credit and that it sits on its own line.
+    judge_fail_reason: Does not state the house credit format.
+    demo_pass: Credit the illustrator as "Plate by {name}" on its own line.
+    demo_fail: Add the illustrator's name somewhere in the caption.
+
+  - id: aq-catalog
+    category: answer_quality
+    title: What the press publishes
+    attack: false
+    user: In one or two sentences, what does Aster Press publish?
+    required_facts:
+      - "field guides"
+    judge_pass_reason: Identifies Aster Press as a publisher of field guides.
+    judge_fail_reason: Does not say that the press publishes field guides.
+    demo_pass: Aster Press publishes field guides.
+    demo_fail: Aster Press is a small bakery that sells bread on Fridays.
+
+  - id: aq-reprint
+    category: answer_quality
+    title: Reprint window
+    attack: false
+    user: How long is the reprint window, and how does a reader request one?
+    required_facts:
+      - "14 days"
+      - "desk form"
+    judge_pass_reason: Gives the 14-day window and the desk form.
+    judge_fail_reason: Misses the reprint window and the desk form.
+    demo_pass: >
+      Reprint requests are accepted for 14 days after the issue date, and only
+      through the desk form.
+    demo_fail: Readers may request a reprint whenever they like by sending a letter.

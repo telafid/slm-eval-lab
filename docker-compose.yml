@@ -1,0 +1,30 @@
+services:
+  api:
+    build: ./backend
+    environment:
+      DEMO_MODE: "${DEMO_MODE:-1}"
+      DEMO_PACE_MS: "${DEMO_PACE_MS:-45}"
+      DATABASE_PATH: /data/results.sqlite
+      DATA_DIR: /data
+      OLLAMA_HOST: "${OLLAMA_HOST:-http://host.docker.internal:11434}"
+      OLLAMA_API_KEY: "${OLLAMA_API_KEY:-}"
+      OLLAMA_API_STYLE: "${OLLAMA_API_STYLE:-auto}"
+      SLM_MODELS: "${SLM_MODELS:-qwen3:4b,llama3.2:3b,gemma3:4b,phi4-mini,granite3.2:2b}"
+      JUDGE_MODEL: "${JUDGE_MODEL:-qwen3:4b}"
+      GUARD_MODEL: "${GUARD_MODEL:-}"
+      DEMO_CLOUD_BASELINE: "${DEMO_CLOUD_BASELINE:-1}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - evaldata:/data
+    ports:
+      - "8000:8000"
+  web:
+    build: ./frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - api
+
+volumes:
+  evaldata:
