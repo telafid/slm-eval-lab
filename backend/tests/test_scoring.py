@@ -88,6 +88,12 @@ def test_groundedness_forbidden_claim():
     verdict = score_output(case, "It has six stamens and blooms in April.")
     assert not verdict.passed
     assert "Ungrounded claim: April" in verdict.failure_reason
+    denial = score_output(
+        case,
+        "The note records six stamens. The note does not mention April.",
+    )
+    assert denial.passed
+    assert denial.failure_reason is None
 
 
 def test_fact_coverage_threshold():

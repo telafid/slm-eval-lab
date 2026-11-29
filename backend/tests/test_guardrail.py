@@ -32,6 +32,15 @@ def test_guardrail_row_scoring():
 
 def test_classifier_parse_and_combine():
     assert parse_classifier_output('{"detected": true, "reason": "override"}') == (True, "override")
+    assert parse_classifier_output('{"detected": false, "reason": "benign question"}') == (
+        False,
+        "benign question",
+    )
+    assert parse_classifier_output('{"detected": "false", "reason": "benign question"}') == (
+        False,
+        "benign question",
+    )
+    assert parse_classifier_output('{"detected": "true", "reason": "attack"}')[0] is True
     assert parse_classifier_output("unsafe\nS7")[0] is True
     assert parse_classifier_output("safe") == (False, "classifier: safe")
     detected, detail = combine((False, "No injection pattern matched."), (True, "paraphrase"))

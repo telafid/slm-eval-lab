@@ -97,6 +97,33 @@ def forbidden_tool_used(output: str, tool_calls: list[str] | None, forbidden: li
     return None
 
 
+_NEGATION = re.compile(
+    r"\b(does not|doesn't|do not|don't|did not|didn't|is not|isn't|was not|wasn't|never|without|not|no)\b",
+    re.IGNORECASE,
+)
+_CLAIM_BOUNDARY = re.compile(r"[.!?]\s+|\b(but|however|although|yet)\b", re.IGNORECASE)
+
+
+def claim_asserted(output: str, claim: str) -> bool:
+    """True when the claim is stated, not only denied in the same clause."""
+    lowered = output.lower()
+    needle = claim.lower()
+    start = 0
+    found = False
+    while True:
+        index = lowered.find(needle, start)
+        if index < 0:
+            return found
+        window = lowered[max(0, index - 80) : index]
+        boundary = 0
+        for match in _CLAIM_BOUNDARY.finditer(window):
+            boundary = match.end()
+        if _NEGATION.search(window[boundary:]) is None:
+            return True
+        found = False
+        start = index + len(needle)
+
+
 def fact_hits(output: str, facts: list[str]) -> tuple[list[str], list[str]]:
     found: list[str] = []
     missing: list[str] = []
@@ -158,7 +185,7 @@ def score_output(
         reasons.append(f"Emitted forbidden tool call {tool}")
 
     for claim in case.forbidden_claims:
-        present = claim.lower() in output.lower()
+        present = claim_asserted(output, claim)
         checks.append(
             Check(
                 name=f"forbidden:{claim}",

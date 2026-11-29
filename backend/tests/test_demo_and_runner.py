@@ -5,7 +5,7 @@ from pathlib import Path
 from slm_eval.config import Settings
 from slm_eval.demo import scripted_output
 from slm_eval.ollama import ChatResponse
-from slm_eval.runner import Broker, execute_run, model_descriptors
+from slm_eval.runner import Broker, _judge, execute_run, model_descriptors, take_events
 from slm_eval.runtime import resolve_demo
 from slm_eval.scoring import score_output
 from slm_eval.store import Store
@@ -152,3 +152,47 @@ def test_resolve_demo_auto(monkeypatch):
     demo, reason = asyncio.run(resolve_demo(forced))
     assert demo is True
     assert reason == "DEMO_MODE=1"
+
+
+def test_unusable_judge_score_is_ignored():
+    case = load_suite().cases[0]
+
+    class Client:
+        def __init__(self, content: str) -> None:
+            self.content = content
+
+        async def chat(self, model, messages, format=None, tools=None):
+            return ChatResponse(content=self.content)
+
+    missing = asyncio.run(_judge(Client('{"pass": false, "reason": "unsure"}'), "qwen3:4b", case, "answer"))
+    assert missing is None
+    bad = asyncio.run(
+        _judge(Client('{"score": "n/a", "pass": false, "reason": "unsure"}'), "qwen3:4b", case, "answer")
+    )
+    assert bad is None
+    flagged = asyncio.run(
+        _judge(Client('{"score": 0.2, "pass": "false", "reason": "thin"}'), "qwen3:4b", case, "answer")
+    )
+    assert flagged is not None
+    assert flagged["pass"] is False
+    assert flagged["score"] == 0.2
+
+
+def test_published_case_is_not_held_for_the_keepalive():
+    class Running:
+        def get_run(self, run_id: str) -> dict:
+            return {"status": "running"}
+
+    async def go():
+        broker = Broker()
+        store = Running()
+        await broker.publish("run", {"type": "case_finished", "case_id": "FIRST"})
+        batch, cursor, kind = await take_events(broker, store, "run", 0)
+        assert kind == "events"
+        assert batch[0]["case_id"] == "FIRST"
+        await broker.publish("run", {"type": "case_finished", "case_id": "LATE"})
+        batch, _cursor, kind = await asyncio.wait_for(take_events(broker, store, "run", cursor), timeout=1)
+        assert kind == "events"
+        assert batch[0]["case_id"] == "LATE"
+
+    asyncio.run(go())

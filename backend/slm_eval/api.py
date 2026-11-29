@@ -15,7 +15,7 @@ from slm_eval.aggregate import build_comparison, build_matrix, public_run
 from slm_eval.config import load_settings
 from slm_eval.ollama import OllamaClient
 from slm_eval.recording import load_recording, replay_roster
-from slm_eval.runner import Broker, execute_run, model_descriptors
+from slm_eval.runner import Broker, execute_run, model_descriptors, take_events
 from slm_eval.runtime import assemble_models, resolve_demo
 from slm_eval.store import Store
 from slm_eval.suite import load_suite
@@ -49,6 +49,32 @@ def _summary(row: dict) -> dict:
     }
 
 
+def _close_orphaned_runs(store: Store) -> None:
+    """A run left `running` belongs to a process that already exited."""
+    for run in store.list_runs():
+        if run["status"] != "running":
+            continue
+        note = (run.get("note") or "").strip()
+        stopped = "Stopped before the run finished."
+        if stopped not in note:
+            note = f"{note} {stopped}".strip()
+        store.update_run(run["id"], status="failed", note=note)
+
+
+def _should_seed(store: Store, recording) -> bool:
+    """Seed when no finished demo is on screen, or a recording is newer than that run."""
+    runs = store.list_runs()
+    if recording is None:
+        return not any(run["status"] == "completed" for run in runs)
+    if not runs:
+        return True
+    note = runs[0].get("note") or ""
+    stamp = getattr(recording, "recorded_at", "") or ""
+    if not stamp:
+        return "Recorded from real local runs" not in note
+    return stamp not in note
+
+
 def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -67,7 +93,8 @@ def create_app() -> FastAPI:
         if recording is not None:
             reason = f"{reason}; {recording.source}"
         app.state.demo_reason = reason
-        if demo and not app.state.store.has_runs():
+        _close_orphaned_runs(app.state.store)
+        if demo and _should_seed(app.state.store, recording):
             pace = settings.pace_ms
             if pace == 0:
                 await _start_run(app, RunRequest(pace_ms=0), wait=True)
@@ -252,19 +279,13 @@ def create_app() -> FastAPI:
             while True:
                 if await request.is_disconnected():
                     break
-                snapshot = broker.snapshot(run_id)
-                while cursor < len(snapshot):
-                    yield f"data: {json.dumps(snapshot[cursor])}\n\n"
-                    cursor += 1
-                current = store.get_run(run_id)
-                if current and current["status"] != "running" and cursor >= len(broker.snapshot(run_id)):
+                batch, cursor, kind = await take_events(broker, store, run_id, cursor)
+                if kind == "done":
                     break
-                condition = broker.condition(run_id)
-                async with condition:
-                    try:
-                        await asyncio.wait_for(condition.wait(), timeout=12)
-                    except TimeoutError:
-                        yield ": keepalive\n\n"
+                for event in batch:
+                    yield f"data: {json.dumps(event)}\n\n"
+                if kind == "keepalive":
+                    yield ": keepalive\n\n"
 
         return StreamingResponse(
             generate(),

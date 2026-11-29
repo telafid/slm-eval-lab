@@ -170,6 +170,12 @@ class OllamaClient:
             raise RuntimeError("client is not open")
         return self._http
 
+    def _request_key(self) -> str | None:
+        # The key belongs on https://ollama.com. A local daemon keeps its own sign-in.
+        if self.settings.cloud:
+            return self.settings.ollama_api_key
+        return None
+
     async def chat(
         self,
         model: str,
@@ -180,7 +186,7 @@ class OllamaClient:
         style = self.settings.api_style
         url = chat_url(self.settings.ollama_host, style)
         body = build_chat_body(model=model, messages=messages, style=style, format=format, tools=tools)
-        headers = auth_headers(self.settings.ollama_api_key)
+        headers = auth_headers(self._request_key())
         started = time.perf_counter()
         try:
             response = await self.http.post(url, json=body, headers=headers)
@@ -200,7 +206,7 @@ class OllamaClient:
             return False, "Ollama Cloud requires OLLAMA_API_KEY (billed per token; no free allowance)"
         url = tags_url(self.settings.ollama_host)
         try:
-            response = await self.http.get(url, headers=auth_headers(self.settings.ollama_api_key), timeout=2.0)
+            response = await self.http.get(url, headers=auth_headers(self._request_key()), timeout=2.0)
         except httpx.HTTPError as exc:
             return False, str(exc)
         if response.status_code == 200:
@@ -210,7 +216,7 @@ class OllamaClient:
     async def list_models(self) -> dict[str, dict]:
         url = tags_url(self.settings.ollama_host)
         try:
-            response = await self.http.get(url, headers=auth_headers(self.settings.ollama_api_key), timeout=5.0)
+            response = await self.http.get(url, headers=auth_headers(self._request_key()), timeout=5.0)
         except httpx.HTTPError as exc:
             raise ModelError(f"Ollama tags request failed: {exc}") from exc
         if response.status_code != 200:
@@ -233,7 +239,7 @@ class OllamaClient:
 
     async def pull(self, name: str) -> None:
         url = pull_url(self.settings.ollama_host)
-        headers = auth_headers(self.settings.ollama_api_key)
+        headers = auth_headers(self._request_key())
         try:
             response = await self.http.post(
                 url,
