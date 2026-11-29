@@ -78,6 +78,8 @@ npm run dev
 
 The Vite server on [http://127.0.0.1:5173](http://127.0.0.1:5173) proxies `/api` to port 8000.
 
+Cursor agents in this repo also get [pstack](https://github.com/cursor/plugins/tree/main/pstack) 0.15.48 (MIT, Copyright 2026 Lauren Tan), vendored under `.cursor/skills/` with its project agents in `.cursor/agents/`. The source commit is in `.cursor/skills/PSTACK_VERSION`, and the license is `.cursor/skills/LICENSE`. Model choices stay in the user-level rule that `/setup-pstack` writes; that file is not part of the repo.
+
 ### CLI
 
 ```bash
